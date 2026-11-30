@@ -12,6 +12,7 @@ import {
   Clock,
   CreditCard,
   Info,
+  Landmark,
   Link2,
   Loader2,
   Lock,
@@ -32,6 +33,7 @@ import {
   formatTimeRange,
 } from '../../data/mock'
 import type { ClassMode, SavedPaymentState, TutorData } from '../../types'
+import type { BookingSelection } from './booking'
 
 export { DEFAULT_PAYMENT_STATE, type SavedPaymentState }
 
@@ -808,6 +810,137 @@ export function CheckoutScreen({
             </p>
           )}
         </div>
+      </div>
+    </PhoneFrame>
+  )
+}
+
+export type SimulatedPaymentMethod = 'card' | 'transfer'
+
+function formatReservationDate(startsAt: string) {
+  return new Intl.DateTimeFormat('es-MX', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'America/Merida',
+  }).format(new Date(startsAt))
+}
+
+export function ReservationCheckoutScreen({
+  embedded,
+  tutor,
+  selection,
+  loading,
+  error,
+  onBack,
+  onConfirmReservation,
+}: {
+  embedded?: boolean
+  tutor: TutorData
+  selection: BookingSelection
+  loading?: boolean
+  error?: string | null
+  onBack?: () => void
+  onConfirmReservation: (method: SimulatedPaymentMethod) => void
+}) {
+  const [step, setStep] = useState<'method' | 'confirmation'>('method')
+  const [method, setMethod] = useState<SimulatedPaymentMethod | null>(null)
+
+  return (
+    <PhoneFrame
+      title={step === 'method' ? 'Método de pago' : 'Confirmar reserva'}
+      embedded={embedded}
+      onBack={step === 'confirmation' ? () => setStep('method') : onBack}
+      footer={
+        step === 'method' ? (
+          <Button full disabled={!method} onClick={() => setStep('confirmation')}>
+            Continuar
+          </Button>
+        ) : (
+          <Button
+            full
+            loading={loading}
+            disabled={!method}
+            icon={CheckCircle2}
+            onClick={() => {
+              if (method) onConfirmReservation(method)
+            }}
+          >
+            Confirmar reserva
+          </Button>
+        )
+      }
+    >
+      <div className="flex flex-col gap-4 p-4 md:mx-auto md:w-full md:max-w-2xl">
+        <section className="rounded-card border border-g200 bg-white p-4">
+          <h2 className="text-[17px] font-bold">Clase con {tutor.name}</h2>
+          <p className="mt-2 capitalize font-semibold">{formatReservationDate(selection.startsAt)}</p>
+          <p className="mt-1 text-[14px] text-g600">
+            {selection.subject} · {selection.mode}
+          </p>
+          {selection.place && <p className="mt-1 text-[14px] text-g600">{selection.place}</p>}
+          <p className="mt-3 border-t border-g200 pt-3 font-semibold">
+            Monto de referencia: {formatMoney(tutor.rate)} por hora
+          </p>
+        </section>
+
+        {step === 'method' ? (
+          <section aria-labelledby="simulated-payment-title" className="rounded-card border border-g200 bg-white p-4">
+            <h2 id="simulated-payment-title" className="text-[17px] font-bold">
+              Elige un método de pago
+            </h2>
+            <p className="mt-1 text-[14px] text-g600">
+              Es una selección de demostración. No se realizará ningún cobro ni se guardarán datos bancarios.
+            </p>
+            <div role="radiogroup" aria-label="Método de pago simulado" className="mt-3 flex flex-col gap-2">
+              {([
+                ['card', CreditCard, 'Tarjeta (simulada)'],
+                ['transfer', Landmark, 'Transferencia (simulada)'],
+              ] as const).map(([value, Icon, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={method === value}
+                  onClick={() => setMethod(value)}
+                  className={cx(
+                    'flex min-h-14 items-center gap-3 rounded-btn border-2 p-3 text-left font-semibold',
+                    method === value ? 'border-ink bg-g100' : 'border-g300 bg-white',
+                  )}
+                >
+                  <Icon size={20} aria-hidden />
+                  <span className="flex-1">{label}</span>
+                  {method === value ? (
+                    <CircleDot size={22} className="text-ink" aria-hidden />
+                  ) : (
+                    <Circle size={22} className="text-g500" aria-hidden />
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <section className="rounded-card border border-g200 bg-white p-4">
+            <span className="grid size-12 place-items-center rounded-full bg-ok-bg text-ok">
+              <CheckCircle2 size={26} aria-hidden />
+            </span>
+            <h2 className="mt-3 text-[18px] font-bold">Confirma los datos de tu reserva</h2>
+            <p className="mt-2 text-[14px] text-g700">
+              Método seleccionado: {method === 'card' ? 'Tarjeta (simulada)' : 'Transferencia (simulada)'}.
+            </p>
+            <p className="mt-1 text-[14px] text-g600">
+              Al confirmar, se enviará la solicitud al Tutor. Esta demostración no procesa pagos.
+            </p>
+            {error && (
+              <p role="alert" className="mt-3 rounded-btn border border-err bg-err-bg p-3 text-[14px] font-semibold text-err">
+                {error}
+              </p>
+            )}
+          </section>
+        )}
       </div>
     </PhoneFrame>
   )

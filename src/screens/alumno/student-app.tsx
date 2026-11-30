@@ -2,6 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, CheckCircle2, Shuffle, Video, MapPin } from 'lucide-react'
 import { Login, Recover, RoleChoice, StudentForm, Welcome } from './auth'
 import { BookingScreen, type BookingSelection } from './booking'
+import {
+  ReservationCheckoutScreen,
+  type SimulatedPaymentMethod,
+} from './checkout'
 import { BottomNav, Button, TopBar, studentNav } from '../../components/ui/ds'
 import { AppShell } from '../../components/ui/app-shell'
 import { ConversationScreen, MessagesListScreen } from '../../components/ui/messages'
@@ -25,7 +29,7 @@ import type {
   TutorData,
 } from '../../types'
 import { DEFAULT_STUDENT_PROFILE, formatTimeChip } from '../../data/mock'
-import { logout, register } from '../../services/auth'
+import { logout, register, requestPasswordReset } from '../../services/auth'
 import type { SendMessagePayload } from '../../services/mensajes'
 import { cancelFutureSeriesSessions as cancelFutureSeries } from '../../services/reservas'
 import {
@@ -52,7 +56,7 @@ import {
 export type StudentRoute =
   | 'welcome' | 'login' | 'recover' | 'register-role' | 'register-student'
   | 'search' | 'calendar' | 'class-detail' | 'messages' | 'conversation' | 'account'
-  | 'profile' | 'booking' | 'request-sent'
+  | 'profile' | 'booking' | 'checkout' | 'request-sent'
 
 function formatBookingDate(startsAt: string, options: Intl.DateTimeFormatOptions) {
   return new Intl.DateTimeFormat('es-MX', {
@@ -207,6 +211,7 @@ export function StudentApp({
   const [threadActionError, setThreadActionError] = useState<string | null>(null)
   const [requestedBooking, setRequestedBooking] = useState<BookingSelection | null>(null)
   const [reservationId, setReservationId] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<SimulatedPaymentMethod | null>(null)
 
   const current = history[history.length - 1]
   const tutor = publishedTutors.find((item) => item.id === tutorId)
@@ -478,6 +483,45 @@ export function StudentApp({
     }
   }
 
+  async function confirmBooking(method: SimulatedPaymentMethod) {
+    if (!tutor || !requestedBooking) return
+    setRequestError(null)
+    setRequestLoading(true)
+    try {
+      const id = await requestTutorClassBooking({
+        tutorUserId: tutor.id,
+        startsAt: requestedBooking.startsAt,
+        subject: requestedBooking.subject,
+        mode: requestedBooking.mode,
+        location: requestedBooking.place,
+      })
+      setReservationId(id)
+      setPaymentMethod(method)
+      try {
+        const updatedBookings = await listMyClassBookings()
+        setClassBookings(updatedBookings.filter((item) => item.studentUserId === accountId))
+        setBookingsError(null)
+      } catch (error) {
+        setBookingsError(
+          error instanceof Error ? error.message : 'La solicitud se envió, pero no se pudo actualizar la lista.',
+        )
+      }
+      push('request-sent')
+    } catch (error) {
+      setRequestError(
+        error instanceof Error ? error.message : 'No se pudo enviar la solicitud de reserva.',
+      )
+      setAvailabilityError(
+        error instanceof Error && error.message.includes('solicitado')
+          ? 'Ese horario acaba de ser solicitado. Actualiza la disponibilidad y elige otro.'
+          : null,
+      )
+      setAvailabilityRefreshKey((value) => value + 1)
+    } finally {
+      setRequestLoading(false)
+    }
+  }
+
   const upcomingBanner = nextBooking
     ? {
         text: `${nextBooking.status === 'pending_confirmation' ? 'Solicitud pendiente' : 'Tu próxima clase'}: ${formatBookingDate(nextBooking.startsAt, {
@@ -516,7 +560,14 @@ export function StudentApp({
             onRegister={() => push('register-role')}
           />
         )}
-        {current === 'recover' && <Recover embedded onBack={goBack} onLogin={() => push('login')} />}
+        {current === 'recover' && (
+          <Recover
+            embedded
+            onBack={goBack}
+            onLogin={() => push('login')}
+            onRequestReset={requestPasswordReset}
+          />
+        )}
         {current === 'register-role' && (
           <RoleChoice embedded onBack={goBack} onContinueStudent={() => push('register-student')} onContinueTutor={onSwitchToTutor} onLogin={() => push('login')} />
         )}
@@ -731,43 +782,23 @@ export function StudentApp({
               setAvailabilityRefreshKey((value) => value + 1)
             }}
             onBack={goBack}
-            onContinue={async (selection) => {
+            onContinue={(selection) => {
               setRequestError(null)
-              setRequestLoading(true)
-              try {
-                const id = await requestTutorClassBooking({
-                  tutorUserId: tutor.id,
-                  startsAt: selection.startsAt,
-                  subject: selection.subject,
-                  mode: selection.mode,
-                  location: selection.place,
-                })
-                setReservationId(id)
-                setRequestedBooking(selection)
-                try {
-                  const updatedBookings = await listMyClassBookings()
-                  setClassBookings(updatedBookings.filter((item) => item.studentUserId === accountId))
-                  setBookingsError(null)
-                } catch (error) {
-                  setBookingsError(
-                    error instanceof Error ? error.message : 'La solicitud se envió, pero no se pudo actualizar la lista.',
-                  )
-                }
-                push('request-sent')
-              } catch (error) {
-                setRequestError(
-                  error instanceof Error ? error.message : 'No se pudo enviar la solicitud de reserva.',
-                )
-                setAvailabilityError(
-                  error instanceof Error && error.message.includes('solicitado')
-                    ? 'Ese horario acaba de ser solicitado. Actualiza la disponibilidad y elige otro.'
-                    : null,
-                )
-                setAvailabilityRefreshKey((value) => value + 1)
-              } finally {
-                setRequestLoading(false)
-              }
+              setRequestedBooking(selection)
+              setPaymentMethod(null)
+              push('checkout')
             }}
+          />
+        )}
+        {current === 'checkout' && tutor && requestedBooking && (
+          <ReservationCheckoutScreen
+            embedded
+            tutor={tutor}
+            selection={requestedBooking}
+            loading={requestLoading}
+            error={requestError}
+            onBack={goBack}
+            onConfirmReservation={(method) => void confirmBooking(method)}
           />
         )}
         {current === 'request-sent' && tutor && requestedBooking && (
@@ -780,7 +811,8 @@ export function StudentApp({
               <div>
                 <h1 className="text-[22px] font-bold">Solicitud enviada</h1>
                 <p className="mt-2 text-[14px] text-g700">
-                  Tu clase con {tutor.name} está pendiente de confirmación. No se realizó ningún cobro.
+                  Tu clase con {tutor.name} está pendiente de confirmación. El método seleccionado fue{' '}
+                  {paymentMethod === 'card' ? 'tarjeta' : 'transferencia'} (simulada); no se realizó ningún cobro.
                 </p>
               </div>
               <div className="w-full rounded-card border border-g200 bg-white p-4 text-left">

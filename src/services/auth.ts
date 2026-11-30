@@ -91,6 +91,7 @@ export type LoginAttemptResult =
 let currentSession: AuthSession | null = null
 let pendingAdminFactorId: string | null = null
 let authInitializationStarted = false
+let passwordRecoveryPending = false
 let authInitializationState = { initialized: false, error: null as string | null }
 const listeners = new Set<() => void>()
 
@@ -113,16 +114,24 @@ function isAuthRole(value: string): value is AuthRole {
   return value === 'alumno' || value === 'tutor' || value === 'admin'
 }
 
+class SuspendedAccountError extends Error {}
+
 async function loadAuthSession(userId: string, email: string): Promise<AuthSession | null> {
   const supabase = getSupabaseClient()
   const [{ data: roleData, error: roleError }, { data: profileData, error: profileError }] =
     await Promise.all([
-      supabase.from('user_roles').select('role').eq('user_id', userId).single(),
+      supabase.from('user_roles').select('role, account_status').eq('user_id', userId).single(),
       supabase.from('profiles').select('full_name').eq('id', userId).single(),
     ])
 
   if (roleError) throw new Error(`No se pudo leer el rol de la cuenta: ${roleError.message}`)
   if (profileError) throw new Error(`No se pudo leer el perfil de la cuenta: ${profileError.message}`)
+  if (roleData.account_status === 'suspended') {
+    throw new SuspendedAccountError('Esta cuenta está suspendida. Contacta al administrador.')
+  }
+  if (roleData.account_status !== 'active') {
+    throw new Error('La cuenta tiene un estado no reconocido.')
+  }
   if (!isAuthRole(roleData.role)) throw new Error('La cuenta tiene un rol no reconocido.')
 
   const { data: assurance, error: assuranceError } =
@@ -172,6 +181,25 @@ async function updateSessionFromAuth(authSession?: Session | null): Promise<stri
   } catch (error) {
     if (requestId !== sessionRequest) return null
     currentSession = null
+    if (error instanceof SuspendedAccountError) {
+      try {
+        const { error: signOutError } = await getSupabaseClient().auth.signOut()
+        authInitializationState = {
+          initialized: authInitializationState.initialized,
+          error: signOutError
+            ? `La cuenta está suspendida y no se pudo cerrar su sesión: ${signOutError.message}`
+            : null,
+        }
+      } catch (signOutError) {
+        authInitializationState = {
+          initialized: authInitializationState.initialized,
+          error: `La cuenta está suspendida y no se pudo cerrar su sesión: ${
+            signOutError instanceof Error ? signOutError.message : 'error desconocido'
+          }`,
+        }
+      }
+      return null
+    }
     const message = error instanceof Error ? error.message : 'No se pudo restaurar la sesión.'
     authInitializationState = {
       initialized: authInitializationState.initialized,
@@ -198,7 +226,14 @@ export function initializeAuth() {
     return
   }
   const supabase = getSupabaseClient()
-  supabase.auth.onAuthStateChange((_event, session) => {
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      passwordRecoveryPending = true
+      emitChange()
+    } else if (event === 'SIGNED_OUT') {
+      passwordRecoveryPending = false
+      emitChange()
+    }
     setTimeout(() => {
       void updateSessionFromAuth(session)
     }, 0)
@@ -224,6 +259,34 @@ export function useAuthInitialization() {
     getAuthInitializationState,
     getAuthInitializationState,
   )
+}
+
+export function getPasswordRecoveryPending(): boolean {
+  return passwordRecoveryPending
+}
+
+export function usePasswordRecovery(): boolean {
+  return useSyncExternalStore(subscribe, getPasswordRecoveryPending, getPasswordRecoveryPending)
+}
+
+export function completePasswordRecovery(): void {
+  passwordRecoveryPending = false
+  emitChange()
+}
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { error } = await getSupabaseClient().auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+    redirectTo: window.location.origin,
+  })
+  if (error) throw new Error(`No se pudo enviar el enlace de recuperación: ${error.message}`)
+}
+
+export async function updatePassword(password: string): Promise<void> {
+  if (password.length < 8) {
+    throw new Error('La contraseña debe tener al menos 8 caracteres.')
+  }
+  const { error } = await getSupabaseClient().auth.updateUser({ password })
+  if (error) throw new Error(`No se pudo actualizar la contraseña: ${error.message}`)
 }
 
 export function getPortalPath(role: AuthRole): PortalPath {
@@ -269,10 +332,23 @@ export async function loginWithPassword(
 
     const { data: roleData, error: roleError } = await supabase
       .from('user_roles')
-      .select('role')
+      .select('role, account_status')
       .eq('user_id', data.user.id)
       .single()
     if (roleError) throw new Error(`No se pudo consultar el rol: ${roleError.message}`)
+    if (roleData.account_status === 'suspended') {
+      const { error: signOutError } = await supabase.auth.signOut()
+      if (signOutError) throw new Error(`La cuenta está suspendida y no se pudo cerrar su sesión: ${signOutError.message}`)
+      shouldSignOutOnError = false
+      return {
+        ok: false,
+        kind: 'invalid_credentials',
+        message: 'Esta cuenta está suspendida. Contacta al administrador.',
+      }
+    }
+    if (roleData.account_status !== 'active') {
+      throw new Error('La cuenta tiene un estado no reconocido.')
+    }
     if (!isAuthRole(roleData.role)) throw new Error('La cuenta tiene un rol no reconocido.')
 
     if (roleData.role !== expectedRole) {

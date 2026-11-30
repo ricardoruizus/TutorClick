@@ -1,14 +1,25 @@
 import { useEffect, useState } from 'react'
 import { DesignSystem, ScreenGallery } from '../components/ui/system-showcase'
-import { Welcome, Login, RoleChoice, StudentForm, Recover } from '../screens/alumno/auth'
+import {
+  Welcome,
+  Login,
+  RoleChoice,
+  StudentForm,
+  Recover,
+  PasswordResetScreen,
+} from '../screens/alumno/auth'
 import { StudentApp } from '../screens/alumno/student-app'
 import { TutorApp } from '../screens/tutor/tutor-app'
 import { TutorOnboarding } from '../screens/tutor/tutor-experience'
 import { AdminApp } from '../screens/admin/admin-app'
 import {
   initializeAuth,
+  completePasswordRecovery,
   register,
+  requestPasswordReset,
   resolvePortalUrl,
+  updatePassword,
+  usePasswordRecovery,
   useAuthInitialization,
   useAuthSession,
   type PortalPath,
@@ -129,6 +140,7 @@ export function AppRouter() {
   const [route, setRoute] = useState<AppRoute>(() => parseLocation())
   const session = useAuthSession()
   const authInitialization = useAuthInitialization()
+  const passwordRecoveryPending = usePasswordRecovery()
   const [entryView, setEntryView] = useState<EntryView>(() => initialEntryFromRoute(parseLocation()))
   const [tutorOnboardingComplete, setTutorOnboardingComplete] = useState(false)
   const [sessions, setSessions] = useState<ClassSession[]>([])
@@ -377,6 +389,18 @@ export function AppRouter() {
     )
   }
 
+  if (passwordRecoveryPending) {
+    return (
+      <PasswordResetScreen
+        onSavePassword={updatePassword}
+        onContinue={() => {
+          completePasswordRecovery()
+          syncPath('/')
+        }}
+      />
+    )
+  }
+
   if (route === 'gallery') return <ScreenGallery />
 
   if (route === 'ds') return <DesignSystem />
@@ -501,6 +525,7 @@ export function AppRouter() {
                 embedded
                 onBack={() => openLoginScreen(entryView.role)}
                 onLogin={() => openLoginScreen(entryView.role)}
+                onRequestReset={requestPasswordReset}
               />
             )}
             {entryView.screen === 'register-role' && (

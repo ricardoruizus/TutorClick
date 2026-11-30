@@ -179,6 +179,10 @@ export function TutorOnboarding({
       setError('Adjunta tu título y tu cédula para continuar.')
       return false
     }
+    if (step === 4 && startTime >= endTime) {
+      setError('La hora de fin debe ser posterior a la hora de inicio.')
+      return false
+    }
     if (step === 4 && (
       availableDays.length === 0 ||
       !availabilityMode ||
@@ -523,7 +527,7 @@ export function TutorOnboarding({
                   <div className="flex flex-col gap-1">
                     <FieldLabel htmlFor="avail-end">Hasta</FieldLabel>
                     <select id="avail-end" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="min-h-12 rounded-btn border border-g500 bg-white px-3">
-                      {['17:00', '18:00', '19:00', '20:00'].map((item) => <option key={item} value={item}>{formatTimeChip(item)}</option>)}
+                      {['17:00', '18:00', '19:00', '20:00'].map((item) => <option key={item} value={item} disabled={item <= startTime}>{formatTimeChip(item)}</option>)}
                     </select>
                   </div>
                 </div>
@@ -988,17 +992,17 @@ export function TutorFinanceScreen({ sessions, onTabSelect }: { sessions: ClassS
 type MoreSection = 'menu' | 'profile' | 'preview' | 'credentials' | 'students' | 'student-detail' | 'subscription' | 'help'
 
 export function TutorMoreScreen({
-  sessions,
+  bookings,
   userId,
   fullName,
   onMessageStudent,
   onLogout,
   onTabSelect,
 }: {
-  sessions: ClassSession[]
+  bookings: ClassBookingRecord[]
   userId: string
   fullName: string
-  onMessageStudent: (session: ClassSession) => void
+  onMessageStudent: (booking: ClassBookingRecord) => void
   onLogout: () => void
   onTabSelect: (idx: number) => void
 }) {
@@ -1123,22 +1127,35 @@ export function TutorMoreScreen({
     }
   }
   const students = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; count: number; subject: string; lastDay: number }>()
-    sessions.forEach((item) => {
-      const prev = map.get(item.studentId)
-      map.set(item.studentId, {
-        id: item.studentId,
-        name: item.studentName,
-        count: (prev?.count ?? 0) + (item.status === 'Finalizada' ? 1 : 0),
-        subject: item.subject,
-        lastDay: Math.max(prev?.lastDay ?? 0, item.day),
+    const map = new Map<string, {
+      id: string
+      name: string
+      bookings: ClassBookingRecord[]
+      latestBooking: ClassBookingRecord
+    }>()
+    for (const booking of bookings) {
+      if (booking.status === 'cancelled' || booking.status === 'rejected') continue
+      const student = map.get(booking.studentUserId)
+      const studentBookings = [...(student?.bookings ?? []), booking]
+      const latestBooking = studentBookings.reduce((latest, item) =>
+        Date.parse(item.startsAt) > Date.parse(latest.startsAt) ? item : latest,
+      )
+      map.set(booking.studentUserId, {
+        id: booking.studentUserId,
+        name: booking.studentName,
+        bookings: studentBookings,
+        latestBooking,
       })
-    })
+    }
     return Array.from(map.values())
-  }, [sessions])
-  const selectedStudentSessions = sessions
-    .filter((item) => item.studentId === selectedStudentId)
-    .sort((a, b) => b.day - a.day || b.time.localeCompare(a.time))
+  }, [bookings])
+  const selectedStudentBookings = bookings
+    .filter((booking) =>
+      booking.studentUserId === selectedStudentId &&
+      booking.status !== 'cancelled' &&
+      booking.status !== 'rejected',
+    )
+    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))
   const verificationLabels: Record<TutorProfileRecord['verificationStatus'], ChipKey> = {
     pending: 'Pendiente',
     in_review: 'En revisión',
@@ -1377,8 +1394,12 @@ export function TutorMoreScreen({
                   <span className="grid size-11 place-items-center rounded-full bg-ink font-bold text-white">{item.name.split(' ').map((x) => x[0]).join('')}</span>
                   <div className="min-w-0 flex-1">
                     <h2 className="font-bold">{item.name}</h2>
-                    <p className="text-[12px] text-g600">{item.subject} · {item.count} {item.count === 1 ? 'clase impartida' : 'clases impartidas'}</p>
-                    <p className="text-[12px] font-semibold text-g700">Última clase: {DAY_SHORT_LABELS[item.lastDay]}</p>
+                    <p className="text-[12px] text-g600">
+                      {item.bookings.length} {item.bookings.length === 1 ? 'reserva' : 'reservas'} · {item.latestBooking.subject}
+                    </p>
+                    <p className="text-[12px] font-semibold text-g700">
+                      Última reserva: {formatBookingDateTime(item.latestBooking.startsAt)}
+                    </p>
                   </div>
                   <ChevronRight size={18} aria-hidden />
                 </button>
@@ -1386,32 +1407,28 @@ export function TutorMoreScreen({
             </div>
             </ListState>
           )}
-          {section === 'student-detail' && selectedStudentSessions.length > 0 && (
+          {section === 'student-detail' && selectedStudentBookings.length > 0 && (
             <div className="flex flex-col gap-3">
               <section className="rounded-card border border-g200 bg-white p-4">
                 <div className="flex items-center gap-3">
                   <span className="grid size-14 place-items-center rounded-full bg-ink text-[16px] font-bold text-white">
-                    {selectedStudentSessions[0].studentName.split(' ').map((part) => part[0]).join('')}
+                    {selectedStudentBookings[0].studentName.split(' ').map((part) => part[0]).join('')}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-[18px] font-bold">{selectedStudentSessions[0].studentName}</h2>
-                    <p className="text-[13px] text-g600">{selectedStudentSessions[0].studentId} · {selectedStudentSessions[0].subject}</p>
+                    <h2 className="text-[18px] font-bold">{selectedStudentBookings[0].studentName}</h2>
+                    <p className="text-[13px] text-g600">{selectedStudentBookings[0].studentUserId} · {selectedStudentBookings[0].subject}</p>
                   </div>
                 </div>
-                <Button full icon={MessageCircle} className="mt-4" onClick={() => onMessageStudent(selectedStudentSessions[0])}>Enviar mensaje</Button>
+                <Button full icon={MessageCircle} className="mt-4" onClick={() => onMessageStudent(selectedStudentBookings[0])}>Enviar mensaje</Button>
               </section>
               <section>
                 <h2 className="mb-2 text-[17px] font-bold">Historial con este Alumno</h2>
                 <div className="flex flex-col gap-2">
-                  {selectedStudentSessions.map((item) => (
+                  {selectedStudentBookings.map((item) => (
                     <article key={item.id} className="rounded-card border border-g200 bg-white p-3.5">
                       <div className="flex items-start justify-between gap-2">
-                        <div><p className="font-bold">{item.subject}</p><p className="text-[12px] text-g600">{DAY_SHORT_LABELS[item.day]} · {formatTimeChip(item.time)}</p></div>
-                        <StatusChip status={item.status} />
-                      </div>
-                      <div className="mt-2 flex items-center justify-between border-t border-g200 pt-2 text-[13px]">
-                        <span className="text-g600">Neto por clase</span>
-                        <span className="font-bold">{formatMoney(calcTutorNet(item.hourlyRate).net)}</span>
+                        <div><p className="font-bold">{item.subject}</p><p className="text-[12px] text-g600">{formatBookingDateTime(item.startsAt)}</p></div>
+                        <span className="rounded-full bg-g100 px-2.5 py-1 text-[12px] font-semibold">{BOOKING_STATUS_LABELS[item.status]}</span>
                       </div>
                     </article>
                   ))}

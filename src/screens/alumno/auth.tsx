@@ -688,6 +688,7 @@ export function Recover({
   embedded,
   onBack,
   onLogin,
+  onRequestReset,
 }: {
   sent?: boolean
   showErrors?: boolean
@@ -695,15 +696,17 @@ export function Recover({
   embedded?: boolean
   onBack?: () => void
   onLogin?: () => void
+  onRequestReset?: (email: string) => Promise<void>
 }) {
   const [email, setEmail] = useState(sent ? 'ejemplo@correo.com' : showErrors ? 'ejemplo@' : '')
   const [done, setDone] = useState(sent)
   const [sub, setSub] = useState(showErrors)
   const [requestError, setRequestError] = useState<string | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const err = sub && !emailOk(email) ? (email ? 'Escribe un correo válido, por ejemplo ejemplo@correo.com.' : 'Escribe tu correo.') : undefined
   if (done)
     return (
-      <Screen label={label} embedded={embedded} footer={<div className="flex flex-col gap-2"><Button full onClick={onLogin}>Volver a iniciar sesión</Button><Button full variant="text" onClick={() => setDone(false)}>Reenviar enlace</Button></div>}>
+      <Screen label={label} embedded={embedded} footer={<div className="flex flex-col gap-2"><Button full onClick={onLogin}>Volver a iniciar sesión</Button><Button full variant="text" onClick={() => { setDone(false); setRequestError(null) }}>Reenviar enlace</Button></div>}>
         {embedded && <Back onClick={onBack} />}
         <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
           <span className="grid size-20 place-items-center rounded-full bg-ok-bg text-ok"><MailCheck size={40} aria-hidden /></span>
@@ -715,11 +718,23 @@ export function Recover({
     )
   return (
     <Screen label={label} embedded={embedded}>
-      <form noValidate onSubmit={(ev) => {
+      <form noValidate onSubmit={async (ev) => {
         ev.preventDefault()
         setSub(true)
-        if (emailOk(email)) {
-          setRequestError('La recuperación de contraseña todavía no está conectada a Supabase.')
+        if (!emailOk(email)) return
+        if (!onRequestReset) {
+          setRequestError('La recuperación de contraseña no está disponible en esta pantalla.')
+          return
+        }
+        setIsSubmitting(true)
+        setRequestError(null)
+        try {
+          await onRequestReset(email)
+          setDone(true)
+        } catch (error) {
+          setRequestError(error instanceof Error ? error.message : 'No se pudo enviar el enlace de recuperación.')
+        } finally {
+          setIsSubmitting(false)
         }
       }} className="flex flex-col">
         <Back onClick={onBack} />
@@ -727,8 +742,90 @@ export function Recover({
         <div className="flex flex-col gap-5">
           <Field id={`${label}-em`} label="Correo" type="email" value={email} onChange={setEmail} error={err} placeholder="ejemplo@correo.com" autoComplete="email" />
           {requestError && <p role="alert" className="rounded-btn border border-warn bg-warn-bg p-3 text-[14px] font-semibold text-warn">{requestError}</p>}
-          <Button type="submit" full icon={Mail}>Enviar enlace</Button>
+          <Button type="submit" full icon={Mail} loading={isSubmitting}>Enviar enlace</Button>
         </div>
+      </form>
+    </Screen>
+  )
+}
+
+export function PasswordResetScreen({
+  onSavePassword,
+  onContinue,
+}: {
+  onSavePassword: (password: string) => Promise<void>
+  onContinue?: () => void
+}) {
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [done, setDone] = useState(false)
+
+  if (done) {
+    return (
+      <Screen label="Nueva contraseña">
+        <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
+          <span className="grid size-20 place-items-center rounded-full bg-ok-bg text-ok">
+            <CheckCircle2 size={40} aria-hidden />
+          </span>
+          <h1 className="text-[28px] font-bold">Contraseña actualizada</h1>
+          <p className="text-[16px] text-g600">Ya puedes continuar usando TutorClick con tu nueva contraseña.</p>
+          <Button full onClick={onContinue}>Continuar</Button>
+        </div>
+      </Screen>
+    )
+  }
+
+  return (
+    <Screen label="Nueva contraseña">
+      <form
+        noValidate
+        className="flex flex-col gap-5"
+        onSubmit={async (event) => {
+          event.preventDefault()
+          if (password.length < 8) {
+            setError('La contraseña debe tener al menos 8 caracteres.')
+            return
+          }
+          if (password !== confirmation) {
+            setError('Las contraseñas no coinciden.')
+            return
+          }
+          setSaving(true)
+          setError(null)
+          try {
+            await onSavePassword(password)
+            setDone(true)
+          } catch (saveError) {
+            setError(saveError instanceof Error ? saveError.message : 'No se pudo actualizar la contraseña.')
+          } finally {
+            setSaving(false)
+          }
+        }}
+      >
+        <div>
+          <h1 className="text-[28px] font-bold">Crea una contraseña nueva</h1>
+          <p className="mt-2 text-g600">Usa al menos 8 caracteres.</p>
+        </div>
+        <Field
+          id="recovery-new-password"
+          label="Nueva contraseña"
+          type="password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+        />
+        <Field
+          id="recovery-confirm-password"
+          label="Confirma la nueva contraseña"
+          type="password"
+          value={confirmation}
+          onChange={setConfirmation}
+          autoComplete="new-password"
+        />
+        {error && <p role="alert" className="rounded-btn border border-err bg-err-bg p-3 font-semibold text-err">{error}</p>}
+        <Button type="submit" full loading={saving}>Guardar contraseña</Button>
       </form>
     </Screen>
   )

@@ -20,7 +20,7 @@ import type {
   ConversationThread,
   TutorWeeklyAvailability,
 } from '../../types'
-import { logout, register } from '../../services/auth'
+import { logout, register, requestPasswordReset } from '../../services/auth'
 import { cancelFutureSeriesSessions } from '../../services/reservas'
 import {
   deleteTutorWeeklyAvailability,
@@ -348,6 +348,7 @@ export function TutorApp({
           <Recover
             embedded
             onBack={goBack}
+            onRequestReset={requestPasswordReset}
             onLogin={() => {
               setDirection('back')
               setNavStep((value) => value + 1)
@@ -500,18 +501,18 @@ export function TutorApp({
         )}
         {current === 'more' && (
           <TutorMoreScreen
-            sessions={tutorSessions}
+            bookings={bookings}
             userId={accountId}
             fullName={accountName}
-            onMessageStudent={(session) => {
+            onMessageStudent={(booking) => {
               void ensureAndOpenConversation({
-                studentId: session.studentId,
-                studentName: session.studentName,
-                tutorId: session.tutorId,
-                tutorName: session.tutorName,
-                tutorPhoto: session.tutorPhoto,
-                subject: session.subject,
-                sessionId: session.id,
+                studentId: booking.studentUserId,
+                studentName: booking.studentName,
+                tutorId: booking.tutorUserId,
+                tutorName: accountName,
+                tutorPhoto: '',
+                subject: booking.subject,
+                sessionId: '',
               })
             }}
             onLogout={() => {

@@ -42,7 +42,6 @@ import {
   INITIAL_ADMIN_PAYMENTS,
   INITIAL_REPORTED_PROFILES,
   INITIAL_REPORTED_REVIEWS,
-  INITIAL_USERS,
   formatMoney,
 } from '../../data/mock'
 import type {
@@ -66,6 +65,7 @@ import {
   type AuthRole,
   type LoginAttemptResult,
 } from '../../services/auth'
+import { listAdminUsers, setAdminUserSuspension } from '../../services/usuarios'
 
 const cx = (...values: (string | false | undefined)[]) => values.filter(Boolean).join(' ')
 
@@ -368,7 +368,12 @@ function UserStatus({ status }: { status: AdminUser['status'] }) {
 }
 
 function UsersSection({ sessions }: { sessions: ClassSession[] }) {
-  const [users, setUsers] = useState(INITIAL_USERS)
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [busyUserId, setBusyUserId] = useState<string | null>(null)
+  const [refreshKey, setRefreshKey] = useState(0)
   const [query, setQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState('Todos')
   const [statusFilter, setStatusFilter] = useState('Todos')
@@ -377,6 +382,40 @@ function UsersSection({ sessions }: { sessions: ClassSession[] }) {
   const [suspendId, setSuspendId] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setLoadError(null)
+    void listAdminUsers()
+      .then((items) => {
+        if (active) setUsers(items)
+      })
+      .catch((error: unknown) => {
+        if (active) setLoadError(error instanceof Error ? error.message : 'No se pudieron cargar las cuentas.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [refreshKey])
+
+  async function updateSuspension(userId: string, suspended: boolean, suspensionReason?: string) {
+    setBusyUserId(userId)
+    setActionError(null)
+    try {
+      await setAdminUserSuspension(userId, suspended, suspensionReason)
+      setRefreshKey((value) => value + 1)
+      setSuspendId(null)
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'No se pudo actualizar el estado de la cuenta.')
+    } finally {
+      setBusyUserId(null)
+    }
+  }
+
   const selected = users.find((user) => user.id === selectedId)
   const filtered = users.filter((user) => {
     const matchesQuery = `${user.name} ${user.email} ${user.id}`.toLowerCase().includes(query.toLowerCase())
@@ -387,16 +426,24 @@ function UsersSection({ sessions }: { sessions: ClassSession[] }) {
   return (
     <div className="relative min-h-full">
       <div><h1 className="text-[28px] font-bold">Usuarios</h1><p className="text-g600">Gestiona cuentas de Alumnos y Tutores.</p></div>
+      {actionError && <p role="alert" className="mt-3 rounded-btn border border-err bg-err-bg p-3 font-semibold text-err">{actionError}</p>}
       <section className="mt-5 rounded-card border border-g200 bg-white shadow-sm">
         <div className="grid grid-cols-[1fr_180px_180px] gap-3 border-b border-g200 p-4">
           <div className="relative"><Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-g500" aria-hidden /><input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1) }} placeholder="Buscar nombre, correo o ID" className="min-h-11 w-full rounded-btn border border-g500 pl-10 pr-3 outline-none focus:border-ink" /></div>
           <select value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1) }} className="min-h-11 rounded-btn border border-g500 bg-white px-3"><option>Todos</option><option>Alumno</option><option>Tutor</option></select>
-          <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }} className="min-h-11 rounded-btn border border-g500 bg-white px-3"><option>Todos</option><option>Activo</option><option>En revisión</option><option>Suspendido</option></select>
+          <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }} className="min-h-11 rounded-btn border border-g500 bg-white px-3"><option>Todos</option><option>Activo</option><option>Suspendido</option></select>
         </div>
-        <ListState
+        {loading ? (
+          <p role="status" className="p-6 text-center text-g600">Cargando usuarios…</p>
+        ) : loadError ? (
+          <div className="p-4">
+            <p role="alert" className="rounded-btn border border-err bg-err-bg p-3 font-semibold text-err">{loadError}</p>
+            <Button className="mt-3" variant="secondary" onClick={() => setRefreshKey((value) => value + 1)}>Reintentar</Button>
+          </div>
+        ) : <ListState
           count={pageItems.length}
           emptyTitle="No hay usuarios para mostrar"
-          emptyDescription="El listado de cuentas todavía no está conectado a Supabase."
+          emptyDescription="Todavía no hay cuentas de Alumno o Tutor."
           loadingLabel="Cargando usuarios"
           className="p-4"
         >
@@ -408,13 +455,14 @@ function UsersSection({ sessions }: { sessions: ClassSession[] }) {
                 <tr key={user.id}>
                   <td className="p-3"><p className="font-semibold">{user.name}</p><p className="text-[12px] text-g600">{user.id} · {user.email}</p></td>
                   <td className="p-3">{user.role}</td><td className="p-3"><UserStatus status={user.status} /></td><td className="p-3">{user.joined}</td><td className="p-3">{user.classes}</td>
-                  <td className="p-3"><div className="flex gap-2"><button onClick={() => setSelectedId(user.id)} className="min-h-11 rounded-btn border border-g300 px-3 font-semibold">Ver detalle</button>{user.status === 'Suspendido' ? <button onClick={() => setUsers((prev) => prev.map((item) => item.id === user.id ? { ...item, status: 'Activo' } : item))} className="min-h-11 rounded-btn bg-ok-bg px-3 font-semibold text-ok">Reactivar</button> : <button onClick={() => { setSuspendId(user.id); setReason('') }} className="min-h-11 rounded-btn bg-err-bg px-3 font-semibold text-err">Suspender</button>}</div></td>
+                  <td className="p-3"><div className="flex gap-2"><button onClick={() => setSelectedId(user.id)} className="min-h-11 rounded-btn border border-g300 px-3 font-semibold">Ver detalle</button>{user.status === 'Suspendido' ? <button disabled={busyUserId === user.id} onClick={() => void updateSuspension(user.id, false)} className="min-h-11 rounded-btn bg-ok-bg px-3 font-semibold text-ok disabled:opacity-50">Reactivar</button> : <button disabled={busyUserId === user.id} onClick={() => { setSuspendId(user.id); setReason(''); setReasonError(false) }} className="min-h-11 rounded-btn bg-err-bg px-3 font-semibold text-err disabled:opacity-50">Suspender</button>}</div></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         </ListState>
+        }
         <div className="flex items-center justify-between border-t border-g200 p-4"><p className="text-[12px] text-g600">Mostrando {pageItems.length} de {filtered.length} usuarios</p><div className="flex items-center gap-2"><button disabled={page === 1} onClick={() => setPage((value) => value - 1)} className="grid size-11 place-items-center rounded-btn border border-g300 disabled:text-g300"><ChevronLeft size={18} aria-hidden /></button><span className="font-semibold">Página {page}</span><button disabled={page * 4 >= filtered.length} onClick={() => setPage((value) => value + 1)} className="grid size-11 place-items-center rounded-btn border border-g300 disabled:text-g300"><ChevronRight size={18} aria-hidden /></button></div></div>
       </section>
 
@@ -431,7 +479,7 @@ function UsersSection({ sessions }: { sessions: ClassSession[] }) {
 
       {suspendId && (
         <div className="fixed inset-0 z-40 grid place-items-center bg-black/50 p-6">
-          <div role="dialog" aria-modal="true" className="w-full max-w-lg rounded-card bg-white p-6 shadow-xl"><h2 className="text-[20px] font-bold">Suspender usuario</h2><p className="mt-1 text-g600">El usuario perderá acceso y recibirá un aviso con el motivo.</p><label htmlFor="suspend-reason" className="mt-4 block text-[12px] font-semibold text-g700">Motivo claro y obligatorio</label><textarea id="suspend-reason" rows={4} value={reason} onChange={(e) => { setReason(e.target.value); setReasonError(false) }} className={cx('mt-1 w-full rounded-btn border p-3 outline-none', reasonError ? 'border-2 border-err' : 'border-g500')} placeholder="Explica la regla incumplida y los pasos para apelar." />{reasonError && <p className="mt-1 font-semibold text-err">Escribe un motivo claro antes de suspender.</p>}<div className="mt-5 flex justify-end gap-2"><Button variant="text" onClick={() => setSuspendId(null)}>Cancelar</Button><Button variant="destructive" onClick={() => { if (reason.trim().length < 12) { setReasonError(true); return }; setUsers((prev) => prev.map((item) => item.id === suspendId ? { ...item, status: 'Suspendido' } : item)); setSuspendId(null) }}>Suspender y avisar</Button></div></div>
+          <div role="dialog" aria-modal="true" className="w-full max-w-lg rounded-card bg-white p-6 shadow-xl"><h2 className="text-[20px] font-bold">Suspender usuario</h2><p className="mt-1 text-g600">El usuario no podrá entrar a TutorClick mientras la cuenta esté suspendida.</p><label htmlFor="suspend-reason" className="mt-4 block text-[12px] font-semibold text-g700">Motivo claro y obligatorio</label><textarea id="suspend-reason" rows={4} value={reason} onChange={(e) => { setReason(e.target.value); setReasonError(false) }} className={cx('mt-1 w-full rounded-btn border p-3 outline-none', reasonError ? 'border-2 border-err' : 'border-g500')} placeholder="Explica la regla incumplida y los pasos para apelar." />{reasonError && <p className="mt-1 font-semibold text-err">Escribe un motivo de al menos 12 caracteres.</p>}<div className="mt-5 flex justify-end gap-2"><Button variant="text" onClick={() => setSuspendId(null)}>Cancelar</Button><Button variant="destructive" loading={busyUserId === suspendId} onClick={() => { if (reason.trim().length < 12) { setReasonError(true); return }; void updateSuspension(suspendId, true, reason) }}>Suspender cuenta</Button></div></div>
         </div>
       )}
     </div>

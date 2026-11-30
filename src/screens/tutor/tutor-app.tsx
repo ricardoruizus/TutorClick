@@ -22,6 +22,8 @@ import type {
 } from '../../types'
 import { logout, register, requestPasswordReset } from '../../services/auth'
 import { cancelFutureSeriesSessions } from '../../services/reservas'
+import { getPendingTutorPhoto, removePendingTutorPhoto } from '../../services/pending-tutor-photo'
+import { uploadTutorProfilePhoto } from '../../services/perfiles'
 import {
   deleteTutorWeeklyAvailability,
   cancelClassBooking,
@@ -120,12 +122,49 @@ export function TutorApp({
   const [notifications, setNotifications] = useState<ClassNotificationRecord[]>([])
   const [notificationsError, setNotificationsError] = useState<string | null>(null)
   const [threadActionError, setThreadActionError] = useState<string | null>(null)
+  const [pendingPhotoFeedback, setPendingPhotoFeedback] = useState<{
+    message: string
+    isError: boolean
+  } | null>(null)
+  const [pendingPhotoRetry, setPendingPhotoRetry] = useState(0)
   const current = history[history.length - 1]
   const tutorSessions = sessions.filter((session) => session.tutorId === accountId)
   const tutorThreads = threads.filter((t) => t.tutorId === accountId)
   const blocks = tutorBlocks.filter((block) => block.tutorId === accountId)
   const selectedSession = tutorSessions.find((session) => session.id === activeSessionId) ?? tutorSessions[0]
   const selectedThread = tutorThreads.find((t) => t.id === activeThreadId) ?? tutorThreads[0]
+
+  useEffect(() => {
+    let active = true
+    async function uploadPendingPhoto() {
+      try {
+        const file = await getPendingTutorPhoto(accountId)
+        if (!active || !file) return
+        setPendingPhotoFeedback({ message: 'Subiendo la foto de perfil pendiente…', isError: false })
+        const result = await uploadTutorProfilePhoto(accountId, file)
+        await removePendingTutorPhoto(accountId)
+        if (active) {
+          setPendingPhotoFeedback({
+            message: result.warning
+              ? `La foto se guardó. ${result.warning}`
+              : 'La foto de perfil se guardó y estará disponible para revisar.',
+            isError: false,
+          })
+        }
+      } catch (error) {
+        if (active) {
+          setPendingPhotoFeedback({
+            message: error instanceof Error ? error.message : 'No se pudo subir la foto pendiente.',
+            isError: true,
+          })
+        }
+      }
+    }
+    void uploadPendingPhoto()
+    return () => {
+      active = false
+    }
+  }, [accountId, pendingPhotoRetry])
 
   useEffect(() => {
     if (current !== 'messages') return
@@ -329,6 +368,27 @@ export function TutorApp({
   return (
     <AppShell label="Aplicación del Tutor">
       <div key={`${current}-${navStep}`} className={`h-full w-full ${direction === 'forward' ? 'anim-forward' : 'anim-back'}`}>
+        {pendingPhotoFeedback && (
+          <div
+            role={pendingPhotoFeedback.isError ? 'alert' : 'status'}
+            className={`mx-4 mt-3 rounded-btn border p-3 text-[14px] font-semibold ${
+              pendingPhotoFeedback.isError
+                ? 'border-err bg-err-bg text-err'
+                : 'border-info bg-info-bg text-info'
+            }`}
+          >
+            <p>{pendingPhotoFeedback.message}</p>
+            {pendingPhotoFeedback.isError && (
+              <button
+                type="button"
+                onClick={() => setPendingPhotoRetry((value) => value + 1)}
+                className="mt-2 min-h-11 rounded-btn border border-err px-3 font-semibold"
+              >
+                Reintentar carga
+              </button>
+            )}
+          </div>
+        )}
         {current === 'login' && (
           <Login
             embedded

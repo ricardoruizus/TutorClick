@@ -728,6 +728,25 @@ function VerificationSection() {
             </div>
             <section className="mt-5 rounded-card border border-g200 p-4">
               <h3 className="font-bold">Datos del Tutor</h3>
+              <div className="mt-3 flex items-center gap-3">
+                {selected.photoUrl ? (
+                  <img
+                    src={selected.photoUrl}
+                    alt={`Foto de perfil de ${selected.tutorName}`}
+                    className="size-20 rounded-full border border-g200 object-cover"
+                  />
+                ) : (
+                  <span className="grid size-20 place-items-center rounded-full bg-g100 text-[20px] font-bold text-g600">
+                    {selected.tutorName.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+                <div>
+                  <p className="font-semibold">Foto de perfil</p>
+                  <p className="text-[13px] text-g600">
+                    {selected.photoUrl ? 'Imagen disponible para revisión.' : 'El Tutor todavía no ha subido una foto.'}
+                  </p>
+                </div>
+              </div>
               <dl className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
                 <div><dt className="text-g600">Nombre</dt><dd className="font-semibold">{selected.tutorName}</dd></div>
                 <div><dt className="text-g600">Nivel educativo</dt><dd className="font-semibold">{selected.educationLevel || 'Sin información'}</dd></div>

@@ -3,7 +3,8 @@ import type { Session } from '@supabase/supabase-js'
 
 import type { AuthRole, PortalPath, UserRole } from '../types'
 import type { TutorClassMode } from './perfiles'
-import { uploadTutorCredential } from './perfiles'
+import { uploadTutorCredential, uploadTutorProfilePhoto } from './perfiles'
+import { savePendingTutorPhoto } from './pending-tutor-photo'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
 
 export type { AuthRole, PortalPath }
@@ -44,6 +45,7 @@ export type RegistrationResult =
       ok: true
       emailConfirmationRequired: boolean
       credentialsPendingConfirmation?: boolean
+      profilePhotoPending?: boolean
       warning?: string
     }
   | { ok: false; message: string }
@@ -65,6 +67,7 @@ export interface TutorRegistrationProfile {
   availabilityStartTime: string
   availabilityEndTime: string
   availabilityMode: TutorClassMode
+  profilePhoto?: File | null
   titleDocument: File
   licenseDocument: File
 }
@@ -498,6 +501,10 @@ export async function register(
 
     let warning: string | undefined
     let credentialsPendingConfirmation = false
+    let profilePhotoPending = false
+    const addWarning = (message: string) => {
+      warning = [warning, message].filter(Boolean).join(' ')
+    }
     if (data.session) {
       const sessionError = await updateSessionFromAuth(data.session)
       if (sessionError) return { ok: false, message: sessionError }
@@ -509,19 +516,51 @@ export async function register(
           await uploadTutorCredential(data.user.id, 'title', profile.titleDocument)
           await uploadTutorCredential(data.user.id, 'license', profile.licenseDocument)
         } catch (uploadError) {
-          warning =
+          addWarning(
             uploadError instanceof Error
               ? uploadError.message
-              : 'No se pudieron guardar ambos documentos. Puedes reintentarlo desde Credenciales.'
+              : 'No se pudieron guardar ambos documentos. Puedes reintentarlo desde Credenciales.',
+          )
+        }
+        if ('profilePhoto' in profile && profile.profilePhoto) {
+          try {
+            await uploadTutorProfilePhoto(data.user.id, profile.profilePhoto)
+          } catch (uploadError) {
+            try {
+              await savePendingTutorPhoto(data.user.id, profile.profilePhoto)
+              profilePhotoPending = true
+              addWarning('La foto no se pudo subir ahora; se reintentará al volver a iniciar sesión.')
+            } catch (saveError) {
+              addWarning(
+                `No se pudo subir ni conservar la foto en este dispositivo. Vuelve a seleccionarla desde Más → Perfil. ${
+                  saveError instanceof Error ? saveError.message : ''
+                }`,
+              )
+            }
+            if (uploadError instanceof Error) addWarning(uploadError.message)
+          }
         }
       }
     } else if (role === 'tutor') {
       credentialsPendingConfirmation = true
+      if ('profilePhoto' in profile && profile.profilePhoto) {
+        try {
+          await savePendingTutorPhoto(data.user.id, profile.profilePhoto)
+          profilePhotoPending = true
+        } catch (saveError) {
+          addWarning(
+            `La foto no pudo guardarse en este dispositivo; vuelve a seleccionarla desde Más → Perfil después de confirmar el correo. ${
+              saveError instanceof Error ? saveError.message : ''
+            }`,
+          )
+        }
+      }
     }
     return {
       ok: true,
       emailConfirmationRequired: !data.session,
       credentialsPendingConfirmation,
+      profilePhotoPending,
       warning,
     }
   } catch (error) {

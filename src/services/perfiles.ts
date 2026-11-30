@@ -32,6 +32,7 @@ export type TutorCredentialReviewStatus = TutorProfileRecord['verificationStatus
 export interface TutorCredentialReviewRecord {
   userId: string
   tutorName: string
+  photoUrl: string | null
   subjects: string[]
   educationLevel: string | null
   titleDocumentPath: string | null
@@ -240,7 +241,7 @@ export async function listTutorCredentialReviews(): Promise<TutorCredentialRevie
   const { data, error } = await getSupabaseClient()
     .from('tutor_profiles')
     .select(
-      'user_id, subjects, education_level, title_document_path, license_document_path, verification_status, credential_submitted_at, verification_reviewed_at, verification_rejection_reason, profiles!inner(full_name)',
+      'user_id, subjects, education_level, title_document_path, license_document_path, verification_status, credential_submitted_at, verification_reviewed_at, verification_rejection_reason, profiles!inner(full_name, avatar_path)',
     )
     .or('title_document_path.not.is.null,license_document_path.not.is.null')
     .order('credential_submitted_at', { ascending: true })
@@ -256,10 +257,10 @@ export async function listTutorCredentialReviews(): Promise<TutorCredentialRevie
     credential_submitted_at: string | null
     verification_reviewed_at: string | null
     verification_rejection_reason: string | null
-    profiles: { full_name: string } | { full_name: string }[]
+    profiles: { full_name: string; avatar_path: string | null } | { full_name: string; avatar_path: string | null }[]
   }[] = data ?? []
 
-  return rows.map((row) => {
+  return Promise.all(rows.map(async (row) => {
     const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles
     if (!profile?.full_name) {
       throw new Error('No se encontró el nombre de un tutor en su expediente.')
@@ -276,6 +277,7 @@ export async function listTutorCredentialReviews(): Promise<TutorCredentialRevie
     return {
       userId: row.user_id,
       tutorName: profile.full_name,
+      photoUrl: await getProfilePhotoUrl(TUTOR_AVATARS_BUCKET, profile.avatar_path),
       subjects: row.subjects,
       educationLevel: row.education_level,
       titleDocumentPath: row.title_document_path,
@@ -285,7 +287,7 @@ export async function listTutorCredentialReviews(): Promise<TutorCredentialRevie
       reviewedAt: row.verification_reviewed_at,
       rejectionReason: row.verification_rejection_reason,
     }
-  })
+  }))
 }
 
 export async function reviewTutorCredentials(

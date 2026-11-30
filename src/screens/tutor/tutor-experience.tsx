@@ -158,6 +158,7 @@ export function TutorOnboarding({
   const [licenseFile, setLicenseFile] = useState('')
   const [titleDocument, setTitleDocument] = useState<File | null>(null)
   const [licenseDocument, setLicenseDocument] = useState<File | null>(null)
+  const [profilePhoto, setProfilePhoto] = useState<File | null>(null)
   const [availableDays, setAvailableDays] = useState<string[]>([])
   const [startTime, setStartTime] = useState('16:00')
   const [endTime, setEndTime] = useState('19:00')
@@ -165,6 +166,16 @@ export function TutorOnboarding({
   const [error, setError] = useState<string | null>(null)
   const [submissionNotice, setSubmissionNotice] = useState<string | null>(null)
   const availabilityMode = modes.length === 1 ? modes[0] : selectedAvailabilityMode
+  const photoPreviewUrl = useMemo(
+    () => profilePhoto ? URL.createObjectURL(profilePhoto) : null,
+    [profilePhoto],
+  )
+
+  useEffect(() => {
+    return () => {
+      if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl)
+    }
+  }, [photoPreviewUrl])
 
   function validateStep() {
     if (step === 1 && (!name.trim() || !email.includes('@') || password.length < 8)) {
@@ -251,6 +262,7 @@ export function TutorOnboarding({
         availabilityStartTime: startTime,
         availabilityEndTime: endTime,
         availabilityMode,
+        profilePhoto,
         titleDocument,
         licenseDocument,
       })
@@ -258,9 +270,15 @@ export function TutorOnboarding({
         setError(result.message)
       } else if (result.emailConfirmationRequired) {
         setConfirmationRequired(true)
+        const notices = []
         if (result.credentialsPendingConfirmation) {
-          setSubmissionNotice('Confirma tu correo e inicia sesión para cargar tus documentos privados desde Más → Credenciales.')
+          notices.push('Confirma tu correo e inicia sesión para cargar tus documentos privados desde Más → Credenciales.')
         }
+        if (result.profilePhotoPending) {
+          notices.push('La foto quedó guardada en este navegador y se subirá a tu perfil al iniciar sesión después de confirmar el correo. Si usas otro navegador o dispositivo, vuelve a seleccionarla en Más → Perfil.')
+        }
+        if (result.warning) notices.push(result.warning)
+        if (notices.length > 0) setSubmissionNotice(notices.join(' '))
         setSubmitted(true)
       } else {
         if (result.warning) setSubmissionNotice(result.warning)
@@ -391,12 +409,38 @@ export function TutorOnboarding({
               </div>
               <section className="flex flex-col gap-4 rounded-card border border-g200 bg-white p-4">
                 <div className="flex items-center gap-3">
-                  <span className="grid size-16 place-items-center rounded-full bg-ink text-[18px] font-bold text-white">CC</span>
+                  {photoPreviewUrl ? (
+                    <img
+                      src={photoPreviewUrl}
+                      alt="Vista previa de la foto de perfil"
+                      className="size-16 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="grid size-16 place-items-center rounded-full bg-ink text-[18px] font-bold text-white">
+                      {name.trim().split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'TC'}
+                    </span>
+                  )}
                   <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-btn border-2 border-ink px-3.5 font-semibold">
-                    <Upload size={17} aria-hidden /> Subir foto
-                    <input type="file" accept="image/jpeg,image/png" className="sr-only" />
+                    <Upload size={17} aria-hidden /> {profilePhoto ? 'Cambiar foto' : 'Subir foto'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0]
+                        event.currentTarget.value = ''
+                        if (!file) return
+                        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+                          setError('Usa una imagen JPG, PNG o WebP de máximo 5 MB.')
+                          return
+                        }
+                        setProfilePhoto(file)
+                        setError(null)
+                      }}
+                    />
                   </label>
                 </div>
+                <p className="text-[12px] text-g600">Foto opcional. JPG, PNG o WebP, hasta 5 MB.</p>
                 <div className="flex flex-col gap-1">
                   <FieldLabel htmlFor="tutor-bio">Biografía</FieldLabel>
                   <textarea id="tutor-bio" rows={4} maxLength={500} value={bio} onChange={(e) => setBio(e.target.value)} className="rounded-btn border border-g500 p-3 outline-none focus:border-ink" />

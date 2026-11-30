@@ -144,7 +144,9 @@ export function TutorOnboarding({
   const [submitted, setSubmitted] = useState(false)
   const [confirmationRequired, setConfirmationRequired] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [name, setName] = useState('')
+  const [givenNames, setGivenNames] = useState('')
+  const [paternalSurname, setPaternalSurname] = useState('')
+  const [maternalSurname, setMaternalSurname] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [bio, setBio] = useState('')
@@ -166,6 +168,9 @@ export function TutorOnboarding({
   const [error, setError] = useState<string | null>(null)
   const [submissionNotice, setSubmissionNotice] = useState<string | null>(null)
   const availabilityMode = modes.length === 1 ? modes[0] : selectedAvailabilityMode
+  const fullName = [givenNames, paternalSurname, maternalSurname]
+    .map((part) => part.trim().replace(/\s+/g, ' '))
+    .join(' ')
   const photoPreviewUrl = useMemo(
     () => profilePhoto ? URL.createObjectURL(profilePhoto) : null,
     [profilePhoto],
@@ -178,8 +183,11 @@ export function TutorOnboarding({
   }, [photoPreviewUrl])
 
   function validateStep() {
-    if (step === 1 && (!name.trim() || !email.includes('@') || password.length < 8)) {
-      setError('Completa tu nombre, un correo válido y una contraseña de al menos 8 caracteres.')
+    if (
+      step === 1 &&
+      (!givenNames.trim() || !paternalSurname.trim() || !maternalSurname.trim() || !email.includes('@') || password.length < 8)
+    ) {
+      setError('Completa nombre(s), ambos apellidos, un correo válido y una contraseña de al menos 8 caracteres.')
       return false
     }
     if (step === 2 && (!bio.trim() || selectedSubjects.length === 0 || Number(rate) < 100 || Number(rate) > 1000 || modes.length === 0 || !level || !zone || Number(radius) < 1 || Number(radius) > 30)) {
@@ -248,7 +256,7 @@ export function TutorOnboarding({
         return
       }
       const result = await onCreateAccount({
-        fullName: name.trim(),
+        fullName,
         email,
         password,
         biography: bio.trim(),
@@ -385,8 +393,16 @@ export function TutorOnboarding({
               </div>
               <section className="flex flex-col gap-3 rounded-card border border-g200 bg-white p-4">
                 <div className="flex flex-col gap-1">
-                  <FieldLabel htmlFor="tutor-name">Nombre completo</FieldLabel>
-                  <input id="tutor-name" value={name} onChange={(e) => setName(e.target.value)} className="min-h-12 rounded-btn border border-g500 px-3.5 outline-none focus:border-ink" />
+                  <FieldLabel htmlFor="tutor-given-names">Nombre(s)</FieldLabel>
+                  <input id="tutor-given-names" autoComplete="given-name" value={givenNames} onChange={(e) => setGivenNames(e.target.value)} className="min-h-12 rounded-btn border border-g500 px-3.5 outline-none focus:border-ink" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <FieldLabel htmlFor="tutor-paternal-surname">Apellido paterno</FieldLabel>
+                  <input id="tutor-paternal-surname" autoComplete="family-name" value={paternalSurname} onChange={(e) => setPaternalSurname(e.target.value)} className="min-h-12 rounded-btn border border-g500 px-3.5 outline-none focus:border-ink" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <FieldLabel htmlFor="tutor-maternal-surname">Apellido materno</FieldLabel>
+                  <input id="tutor-maternal-surname" autoComplete="family-name" value={maternalSurname} onChange={(e) => setMaternalSurname(e.target.value)} className="min-h-12 rounded-btn border border-g500 px-3.5 outline-none focus:border-ink" />
                 </div>
                 <div className="flex flex-col gap-1">
                   <FieldLabel htmlFor="tutor-email">Correo electrónico</FieldLabel>
@@ -417,7 +433,7 @@ export function TutorOnboarding({
                     />
                   ) : (
                     <span className="grid size-16 place-items-center rounded-full bg-ink text-[18px] font-bold text-white">
-                      {name.trim().split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'TC'}
+                      {fullName.trim().split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'TC'}
                     </span>
                   )}
                   <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-btn border-2 border-ink px-3.5 font-semibold">
@@ -612,9 +628,15 @@ export function TutorOnboarding({
               </div>
               <section className="rounded-card border border-g200 bg-white p-4">
                 <div className="flex items-center gap-3 border-b border-g200 pb-3">
-                  <span className="grid size-14 place-items-center rounded-full bg-ink text-[16px] font-bold text-white">CC</span>
+                  {photoPreviewUrl ? (
+                    <img src={photoPreviewUrl} alt="Vista previa de la foto de perfil" className="size-14 rounded-full object-cover" />
+                  ) : (
+                    <span className="grid size-14 place-items-center rounded-full bg-ink text-[16px] font-bold text-white">
+                      {fullName.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
                   <div>
-                    <h3 className="text-[18px] font-bold">{name}</h3>
+                    <h3 className="text-[18px] font-bold">{fullName}</h3>
                     <p className="text-[13px] text-g600">{email}</p>
                   </div>
                 </div>

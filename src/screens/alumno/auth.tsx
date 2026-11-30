@@ -572,7 +572,9 @@ export function StudentForm({
   onBack?: () => void
   onSuccess?: (details: { fullName: string; email: string; password: string } & StudentRegistrationProfile) => Promise<RegistrationResult | void> | RegistrationResult | void
 }) {
-  const [name, setName] = useState('')
+  const [givenNames, setGivenNames] = useState('')
+  const [paternalSurname, setPaternalSurname] = useState('')
+  const [maternalSurname, setMaternalSurname] = useState('')
   const [email, setEmail] = useState('')
   const [pass, setPass] = useState('')
   const [career, setCareer] = useState('')
@@ -582,8 +584,13 @@ export function StudentForm({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
   const [confirmationRequired, setConfirmationRequired] = useState(false)
+  const fullName = [givenNames, paternalSurname, maternalSurname]
+    .map((part) => part.trim().replace(/\s+/g, ' '))
+    .join(' ')
   const e = sub ? {
-    name: !name.trim() ? 'Escribe tu nombre completo.' : undefined,
+    givenNames: !givenNames.trim() ? 'Escribe tu nombre o nombres.' : undefined,
+    paternalSurname: !paternalSurname.trim() ? 'Escribe tu apellido paterno.' : undefined,
+    maternalSurname: !maternalSurname.trim() ? 'Escribe tu apellido materno.' : undefined,
     email: !emailOk(email) ? 'Escribe un correo válido, por ejemplo ejemplo@correo.com.' : undefined,
     pass: pass.length < 8 ? 'Tu contraseña debe tener al menos 8 caracteres.' : undefined,
     career: !career ? 'Elige tu carrera.' : undefined,
@@ -593,13 +600,22 @@ export function StudentForm({
   const id = (s: string) => `${label}-${s}`
   const handleSubmit = async () => {
     setSub(true)
-    if (name.trim() && emailOk(email) && pass.length >= 8 && career && mode && terms) {
+    if (
+      givenNames.trim() &&
+      paternalSurname.trim() &&
+      maternalSurname.trim() &&
+      emailOk(email) &&
+      pass.length >= 8 &&
+      career &&
+      mode &&
+      terms
+    ) {
       if (!onSuccess) return
       setIsSubmitting(true)
       setServerError(null)
       try {
         const result = await onSuccess({
-          fullName: name,
+          fullName,
           email,
           password: pass,
           career,
@@ -638,7 +654,9 @@ export function StudentForm({
       <Back onClick={onBack} />
       <Title sub="Paso 2 de 2 · Cuenta de alumno">Cuéntanos de ti</Title>
       <form noValidate onSubmit={(ev) => { ev.preventDefault(); void handleSubmit() }} className="flex flex-col gap-5">
-        <Field id={id('n')} label="Nombre completo" value={name} onChange={setName} error={e.name} placeholder="Sofía Mena" autoComplete="name" />
+        <Field id={id('given-names')} label="Nombre(s)" value={givenNames} onChange={setGivenNames} error={e.givenNames} placeholder="Sofía Fernanda" autoComplete="given-name" />
+        <Field id={id('paternal-surname')} label="Apellido paterno" value={paternalSurname} onChange={setPaternalSurname} error={e.paternalSurname} placeholder="Mena" autoComplete="family-name" />
+        <Field id={id('maternal-surname')} label="Apellido materno" value={maternalSurname} onChange={setMaternalSurname} error={e.maternalSurname} placeholder="López" autoComplete="family-name" />
         <Field id={id('e')} label="Correo" type="email" value={email} onChange={setEmail} error={e.email} placeholder="ejemplo@correo.com" autoComplete="email" />
         <PasswordField id={id('p')} label="Contraseña" value={pass} onChange={setPass} error={e.pass}><Strength value={pass} /></PasswordField>
         <FieldShell id={id('c')} label="Carrera" error={e.career}>

@@ -5,6 +5,13 @@ import {
 } from 'lucide-react'
 import { Button } from '../../components/ui/ds'
 import {
+  getGivenNamesValidationError,
+  getSurnameValidationError,
+  isValidEmailAddress,
+  MAX_GIVEN_NAMES_LENGTH,
+  MAX_SURNAME_LENGTH,
+} from '../../utils/identity-validation'
+import {
   DEMO_MODE,
   getDemoCredentials,
   getRoleDisplayLabel,
@@ -16,7 +23,6 @@ import {
 import type { RegistrationResult, StudentRegistrationProfile } from '../../services/auth'
 
 const cx = (...a: (string | false | undefined)[]) => a.filter(Boolean).join(' ')
-const emailOk = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
 
 export function Logo({ size = 'md' }: { size?: 'md' | 'lg' }) {
   const lg = size === 'lg'
@@ -94,13 +100,13 @@ const inputCls = (err?: string) =>
   cx('min-h-12 w-full rounded-btn border bg-white px-4 text-[14px] outline-none placeholder:text-g500 focus:border-ink focus:ring-4 focus:ring-ink/15',
     err ? 'border-2 border-err' : 'border-g500')
 
-function Field({ id, label, type = 'text', value, onChange, error, help, placeholder, autoComplete }: {
-  id: string; label: string; type?: string; value: string; onChange: (v: string) => void; error?: string; help?: string; placeholder?: string; autoComplete?: string
+function Field({ id, label, type = 'text', value, onChange, error, help, placeholder, autoComplete, maxLength }: {
+  id: string; label: string; type?: string; value: string; onChange: (v: string) => void; error?: string; help?: string; placeholder?: string; autoComplete?: string; maxLength?: number
 }) {
   return (
     <FieldShell id={id} label={label} error={error} help={help}>
       <input id={id} type={type} value={value} placeholder={placeholder} autoComplete={autoComplete}
-        onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} aria-describedby={id + '-m'} className={inputCls(error)} />
+        maxLength={maxLength} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} aria-describedby={id + '-m'} className={inputCls(error)} />
     </FieldShell>
   )
 }
@@ -308,7 +314,7 @@ export function Login({
   const [sub, setSub] = useState(showErrors)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [attemptError, setAttemptError] = useState<Exclude<LoginAttemptResult, { ok: true }> | null>(null)
-  const eErr = showErrors && sub ? (!email ? 'Escribe tu correo.' : !emailOk(email) ? 'Escribe un correo válido, por ejemplo ejemplo@correo.com.' : undefined) : undefined
+  const eErr = showErrors && sub ? (!email ? 'Escribe tu correo.' : !isValidEmailAddress(email) ? 'Escribe un correo válido, por ejemplo ejemplo@correo.com.' : undefined) : undefined
   const pErr = showErrors && sub && !pass ? 'Escribe tu contraseña.' : undefined
   const roleCopy =
     role === 'alumno'
@@ -588,10 +594,10 @@ export function StudentForm({
     .map((part) => part.trim().replace(/\s+/g, ' '))
     .join(' ')
   const e = sub ? {
-    givenNames: !givenNames.trim() ? 'Escribe tu nombre o nombres.' : undefined,
-    paternalSurname: !paternalSurname.trim() ? 'Escribe tu apellido paterno.' : undefined,
-    maternalSurname: !maternalSurname.trim() ? 'Escribe tu apellido materno.' : undefined,
-    email: !emailOk(email) ? 'Escribe un correo válido, por ejemplo ejemplo@correo.com.' : undefined,
+    givenNames: getGivenNamesValidationError(givenNames),
+    paternalSurname: getSurnameValidationError(paternalSurname, 'paterno'),
+    maternalSurname: getSurnameValidationError(maternalSurname, 'materno'),
+    email: !isValidEmailAddress(email) ? 'Escribe un correo válido, por ejemplo ejemplo@correo.com.' : undefined,
     pass: pass.length < 8 ? 'Tu contraseña debe tener al menos 8 caracteres.' : undefined,
     career: !career ? 'Elige tu carrera.' : undefined,
     mode: !mode ? 'Elige una modalidad.' : undefined,
@@ -601,10 +607,10 @@ export function StudentForm({
   const handleSubmit = async () => {
     setSub(true)
     if (
-      givenNames.trim() &&
-      paternalSurname.trim() &&
-      maternalSurname.trim() &&
-      emailOk(email) &&
+      !getGivenNamesValidationError(givenNames) &&
+      !getSurnameValidationError(paternalSurname, 'paterno') &&
+      !getSurnameValidationError(maternalSurname, 'materno') &&
+      isValidEmailAddress(email) &&
       pass.length >= 8 &&
       career &&
       mode &&
@@ -654,10 +660,10 @@ export function StudentForm({
       <Back onClick={onBack} />
       <Title sub="Paso 2 de 2 · Cuenta de alumno">Cuéntanos de ti</Title>
       <form noValidate onSubmit={(ev) => { ev.preventDefault(); void handleSubmit() }} className="flex flex-col gap-5">
-        <Field id={id('given-names')} label="Nombre(s)" value={givenNames} onChange={setGivenNames} error={e.givenNames} placeholder="Sofía Fernanda" autoComplete="given-name" />
-        <Field id={id('paternal-surname')} label="Apellido paterno" value={paternalSurname} onChange={setPaternalSurname} error={e.paternalSurname} placeholder="Mena" autoComplete="family-name" />
-        <Field id={id('maternal-surname')} label="Apellido materno" value={maternalSurname} onChange={setMaternalSurname} error={e.maternalSurname} placeholder="López" autoComplete="family-name" />
-        <Field id={id('e')} label="Correo" type="email" value={email} onChange={setEmail} error={e.email} placeholder="ejemplo@correo.com" autoComplete="email" />
+        <Field id={id('given-names')} label="Nombre(s)" value={givenNames} onChange={setGivenNames} error={e.givenNames} placeholder="Sofía Fernanda" autoComplete="given-name" maxLength={MAX_GIVEN_NAMES_LENGTH} help={`Máximo ${MAX_GIVEN_NAMES_LENGTH} caracteres.`} />
+        <Field id={id('paternal-surname')} label="Apellido paterno" value={paternalSurname} onChange={setPaternalSurname} error={e.paternalSurname} placeholder="Mena" autoComplete="family-name" maxLength={MAX_SURNAME_LENGTH} help={`Una palabra, máximo ${MAX_SURNAME_LENGTH} caracteres.`} />
+        <Field id={id('maternal-surname')} label="Apellido materno" value={maternalSurname} onChange={setMaternalSurname} error={e.maternalSurname} placeholder="López" autoComplete="family-name" maxLength={MAX_SURNAME_LENGTH} help={`Una palabra, máximo ${MAX_SURNAME_LENGTH} caracteres.`} />
+        <Field id={id('e')} label="Correo" type="email" value={email} onChange={setEmail} error={e.email} placeholder="ejemplo@correo.com" autoComplete="email" maxLength={254} />
         <PasswordField id={id('p')} label="Contraseña" value={pass} onChange={setPass} error={e.pass}><Strength value={pass} /></PasswordField>
         <FieldShell id={id('c')} label="Carrera" error={e.career}>
           <div className="relative">
@@ -721,7 +727,7 @@ export function Recover({
   const [sub, setSub] = useState(showErrors)
   const [requestError, setRequestError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const err = sub && !emailOk(email) ? (email ? 'Escribe un correo válido, por ejemplo ejemplo@correo.com.' : 'Escribe tu correo.') : undefined
+  const err = sub && !isValidEmailAddress(email) ? (email ? 'Escribe un correo válido, por ejemplo ejemplo@correo.com.' : 'Escribe tu correo.') : undefined
   if (done)
     return (
       <Screen label={label} embedded={embedded} footer={<div className="flex flex-col gap-2"><Button full onClick={onLogin}>Volver a iniciar sesión</Button><Button full variant="text" onClick={() => { setDone(false); setRequestError(null) }}>Reenviar enlace</Button></div>}>
@@ -739,7 +745,7 @@ export function Recover({
       <form noValidate onSubmit={async (ev) => {
         ev.preventDefault()
         setSub(true)
-        if (!emailOk(email)) return
+        if (!isValidEmailAddress(email)) return
         if (!onRequestReset) {
           setRequestError('La recuperación de contraseña no está disponible en esta pantalla.')
           return

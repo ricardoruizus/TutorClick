@@ -42,11 +42,19 @@ import {
   DAY_SHORT_LABELS,
   MERIDA_ZONES,
   WEEK_DAY_NAMES as WEEK_DAYS,
+  WEEK_DAY_NUMBERS,
   formatMoney,
   formatTimeChip,
 } from '../../data/mock'
 import type { ClassBookingRecord, ClassSession } from '../../types'
-import type { RegistrationResult, TutorRegistrationProfile } from '../../services/auth'
+import type { RegistrationResult, TutorAvailabilityMode, TutorRegistrationProfile } from '../../services/auth'
+import {
+  getGivenNamesValidationError,
+  getSurnameValidationError,
+  isValidEmailAddress,
+  MAX_GIVEN_NAMES_LENGTH,
+  MAX_SURNAME_LENGTH,
+} from '../../utils/identity-validation'
 import {
   createTutorCredentialUrl,
   getTutorProfile,
@@ -71,6 +79,16 @@ const BOOKING_STATUS_LABELS: Record<ClassBookingRecord['status'], string> = {
   cancelled: 'Cancelada',
   reschedule_pending: 'Cambio pendiente',
   completed: 'Finalizada',
+}
+const AVAILABILITY_TIMES = Array.from(
+  { length: 17 },
+  (_, index) => `${String(index + 6).padStart(2, '0')}:00`,
+)
+const AVAILABILITY_START_TIMES = AVAILABILITY_TIMES.slice(0, -1)
+
+function InlineFieldError({ id, error }: { id: string; error?: string }) {
+  if (!error) return null
+  return <p id={id} role="alert" className="text-[13px] font-medium text-err">{error}</p>
 }
 
 function meridaDateKey(value: string | Date): string {
@@ -164,10 +182,20 @@ export function TutorOnboarding({
   const [availableDays, setAvailableDays] = useState<string[]>([])
   const [startTime, setStartTime] = useState('16:00')
   const [endTime, setEndTime] = useState('19:00')
-  const [selectedAvailabilityMode, setSelectedAvailabilityMode] = useState<TutorClassMode | ''>('')
+  const [selectedAvailabilityMode, setSelectedAvailabilityMode] = useState<TutorAvailabilityMode | ''>('')
+  const [stepOneAttempted, setStepOneAttempted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submissionNotice, setSubmissionNotice] = useState<string | null>(null)
   const availabilityMode = modes.length === 1 ? modes[0] : selectedAvailabilityMode
+  const stepOneErrors = {
+    givenNames: getGivenNamesValidationError(givenNames),
+    paternalSurname: getSurnameValidationError(paternalSurname, 'paterno'),
+    maternalSurname: getSurnameValidationError(maternalSurname, 'materno'),
+    email: !isValidEmailAddress(email)
+      ? email.trim() ? 'Escribe un correo válido, por ejemplo ejemplo@correo.com.' : 'Escribe tu correo.'
+      : undefined,
+    password: password.length < 8 ? 'La contraseña debe tener al menos 8 caracteres.' : undefined,
+  }
   const fullName = [givenNames, paternalSurname, maternalSurname]
     .map((part) => part.trim().replace(/\s+/g, ' '))
     .join(' ')
@@ -183,12 +211,9 @@ export function TutorOnboarding({
   }, [photoPreviewUrl])
 
   function validateStep() {
-    if (
-      step === 1 &&
-      (!givenNames.trim() || !paternalSurname.trim() || !maternalSurname.trim() || !email.includes('@') || password.length < 8)
-    ) {
-      setError('Completa nombre(s), ambos apellidos, un correo válido y una contraseña de al menos 8 caracteres.')
-      return false
+    if (step === 1) {
+      setStepOneAttempted(true)
+      if (Object.values(stepOneErrors).some(Boolean)) return false
     }
     if (step === 2 && (!bio.trim() || selectedSubjects.length === 0 || Number(rate) < 100 || Number(rate) > 1000 || modes.length === 0 || !level || !zone || Number(radius) < 1 || Number(radius) > 30)) {
       setError('Completa la biografía, materias, nivel, tarifa entre $100 y $1,000, modalidad y zona.')
@@ -198,14 +223,22 @@ export function TutorOnboarding({
       setError('Adjunta tu título y tu cédula para continuar.')
       return false
     }
-    if (step === 4 && startTime >= endTime) {
-      setError('La hora de fin debe ser posterior a la hora de inicio.')
+    if (step === 4 && (
+      startTime < AVAILABILITY_TIMES[0] ||
+      endTime > AVAILABILITY_TIMES[AVAILABILITY_TIMES.length - 1] ||
+      startTime >= endTime
+    )) {
+      setError('Elige un horario entre las 6:00 a. m. y las 10:00 p. m.; la hora de fin debe ser posterior al inicio.')
       return false
     }
+    const selectedAvailabilityModes: TutorClassMode[] =
+      availabilityMode === 'Ambas'
+        ? ['Presencial', 'En línea']
+        : availabilityMode ? [availabilityMode] : []
     if (step === 4 && (
       availableDays.length === 0 ||
       !availabilityMode ||
-      !modes.includes(availabilityMode)
+      selectedAvailabilityModes.some((mode) => !modes.includes(mode))
     )) {
       setError(
         availableDays.length === 0
@@ -266,7 +299,7 @@ export function TutorOnboarding({
         classModes: modes,
         serviceZone: zone,
         travelRadiusKm: Number(radius),
-        availabilityWeekdays: availableDays.map((day) => WEEK_DAYS.indexOf(day) + 1),
+        availabilityWeekdays: availableDays.map((day) => WEEK_DAY_NUMBERS[WEEK_DAYS.indexOf(day)]),
         availabilityStartTime: startTime,
         availabilityEndTime: endTime,
         availabilityMode,
@@ -394,23 +427,31 @@ export function TutorOnboarding({
               <section className="flex flex-col gap-3 rounded-card border border-g200 bg-white p-4">
                 <div className="flex flex-col gap-1">
                   <FieldLabel htmlFor="tutor-given-names">Nombre(s)</FieldLabel>
-                  <input id="tutor-given-names" autoComplete="given-name" value={givenNames} onChange={(e) => setGivenNames(e.target.value)} className="min-h-12 rounded-btn border border-g500 px-3.5 outline-none focus:border-ink" />
+                  <input id="tutor-given-names" autoComplete="given-name" value={givenNames} maxLength={MAX_GIVEN_NAMES_LENGTH} onChange={(e) => setGivenNames(e.target.value)} aria-invalid={stepOneAttempted && !!stepOneErrors.givenNames} aria-describedby={stepOneAttempted && stepOneErrors.givenNames ? 'tutor-given-names-error' : undefined} className={cx('min-h-12 rounded-btn border px-3.5 outline-none focus:border-ink', stepOneAttempted && stepOneErrors.givenNames ? 'border-err' : 'border-g500')} />
+                  <InlineFieldError id="tutor-given-names-error" error={stepOneAttempted ? stepOneErrors.givenNames : undefined} />
+                  <p className="text-[12px] text-g600">Máximo {MAX_GIVEN_NAMES_LENGTH} caracteres.</p>
                 </div>
                 <div className="flex flex-col gap-1">
                   <FieldLabel htmlFor="tutor-paternal-surname">Apellido paterno</FieldLabel>
-                  <input id="tutor-paternal-surname" autoComplete="family-name" value={paternalSurname} onChange={(e) => setPaternalSurname(e.target.value)} className="min-h-12 rounded-btn border border-g500 px-3.5 outline-none focus:border-ink" />
+                  <input id="tutor-paternal-surname" autoComplete="family-name" value={paternalSurname} maxLength={MAX_SURNAME_LENGTH} onChange={(e) => setPaternalSurname(e.target.value)} aria-invalid={stepOneAttempted && !!stepOneErrors.paternalSurname} aria-describedby={stepOneAttempted && stepOneErrors.paternalSurname ? 'tutor-paternal-surname-error' : undefined} className={cx('min-h-12 rounded-btn border px-3.5 outline-none focus:border-ink', stepOneAttempted && stepOneErrors.paternalSurname ? 'border-err' : 'border-g500')} />
+                  <InlineFieldError id="tutor-paternal-surname-error" error={stepOneAttempted ? stepOneErrors.paternalSurname : undefined} />
+                  <p className="text-[12px] text-g600">Una sola palabra, máximo {MAX_SURNAME_LENGTH} caracteres.</p>
                 </div>
                 <div className="flex flex-col gap-1">
                   <FieldLabel htmlFor="tutor-maternal-surname">Apellido materno</FieldLabel>
-                  <input id="tutor-maternal-surname" autoComplete="family-name" value={maternalSurname} onChange={(e) => setMaternalSurname(e.target.value)} className="min-h-12 rounded-btn border border-g500 px-3.5 outline-none focus:border-ink" />
+                  <input id="tutor-maternal-surname" autoComplete="family-name" value={maternalSurname} maxLength={MAX_SURNAME_LENGTH} onChange={(e) => setMaternalSurname(e.target.value)} aria-invalid={stepOneAttempted && !!stepOneErrors.maternalSurname} aria-describedby={stepOneAttempted && stepOneErrors.maternalSurname ? 'tutor-maternal-surname-error' : undefined} className={cx('min-h-12 rounded-btn border px-3.5 outline-none focus:border-ink', stepOneAttempted && stepOneErrors.maternalSurname ? 'border-err' : 'border-g500')} />
+                  <InlineFieldError id="tutor-maternal-surname-error" error={stepOneAttempted ? stepOneErrors.maternalSurname : undefined} />
+                  <p className="text-[12px] text-g600">Una sola palabra, máximo {MAX_SURNAME_LENGTH} caracteres.</p>
                 </div>
                 <div className="flex flex-col gap-1">
                   <FieldLabel htmlFor="tutor-email">Correo electrónico</FieldLabel>
-                  <input id="tutor-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="min-h-12 rounded-btn border border-g500 px-3.5 outline-none focus:border-ink" />
+                  <input id="tutor-email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={stepOneAttempted && !!stepOneErrors.email} aria-describedby={stepOneAttempted && stepOneErrors.email ? 'tutor-email-error' : undefined} className={cx('min-h-12 rounded-btn border px-3.5 outline-none focus:border-ink', stepOneAttempted && stepOneErrors.email ? 'border-err' : 'border-g500')} />
+                  <InlineFieldError id="tutor-email-error" error={stepOneAttempted ? stepOneErrors.email : undefined} />
                 </div>
                 <div className="flex flex-col gap-1">
                   <FieldLabel htmlFor="tutor-pass">Contraseña</FieldLabel>
-                  <input id="tutor-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="min-h-12 rounded-btn border border-g500 px-3.5 outline-none focus:border-ink" />
+                  <input id="tutor-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={stepOneAttempted && !!stepOneErrors.password} aria-describedby={stepOneAttempted && stepOneErrors.password ? 'tutor-pass-error' : undefined} className={cx('min-h-12 rounded-btn border px-3.5 outline-none focus:border-ink', stepOneAttempted && stepOneErrors.password ? 'border-err' : 'border-g500')} />
+                  <InlineFieldError id="tutor-pass-error" error={stepOneAttempted ? stepOneErrors.password : undefined} />
                   <p className="text-[12px] text-g600">Mínimo 8 caracteres.</p>
                 </div>
               </section>
@@ -580,19 +621,26 @@ export function TutorOnboarding({
                 <div className="mt-4 grid grid-cols-2 gap-2.5">
                   <div className="flex flex-col gap-1">
                     <FieldLabel htmlFor="avail-start">Desde</FieldLabel>
-                    <select id="avail-start" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="min-h-12 rounded-btn border border-g500 bg-white px-3">
-                      {['09:00', '12:00', '16:00', '17:00'].map((item) => <option key={item} value={item}>{formatTimeChip(item)}</option>)}
+                    <select id="avail-start" value={startTime} onChange={(e) => {
+                      const nextStart = e.target.value
+                      setStartTime(nextStart)
+                      if (endTime <= nextStart) {
+                        const nextEnd = AVAILABILITY_TIMES.find((time) => time > nextStart)
+                        if (nextEnd) setEndTime(nextEnd)
+                      }
+                    }} className="min-h-12 rounded-btn border border-g500 bg-white px-3">
+                      {AVAILABILITY_START_TIMES.map((item) => <option key={item} value={item}>{formatTimeChip(item)}</option>)}
                     </select>
                   </div>
                   <div className="flex flex-col gap-1">
                     <FieldLabel htmlFor="avail-end">Hasta</FieldLabel>
                     <select id="avail-end" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="min-h-12 rounded-btn border border-g500 bg-white px-3">
-                      {['17:00', '18:00', '19:00', '20:00'].map((item) => <option key={item} value={item} disabled={item <= startTime}>{formatTimeChip(item)}</option>)}
+                      {AVAILABILITY_TIMES.map((item) => <option key={item} value={item} disabled={item <= startTime}>{formatTimeChip(item)}</option>)}
                     </select>
                   </div>
                 </div>
                 <p className="mt-3 flex items-center gap-1.5 text-[12px] text-g600">
-                  <Clock size={14} aria-hidden /> Hora de Mérida (UTC-6)
+                  <Clock size={14} aria-hidden /> Hora de Mérida · disponibles entre 6:00 a. m. y 10:00 p. m.
                 </p>
                 {modes.length > 1 ? (
                   <label className="mt-4 flex flex-col gap-1.5 text-[13px] font-semibold text-g700">
@@ -602,13 +650,14 @@ export function TutorOnboarding({
                       onChange={(event) => {
                         const value = event.target.value
                         setSelectedAvailabilityMode(
-                          value === 'Presencial' || value === 'En línea' ? value : '',
+                          value === 'Presencial' || value === 'En línea' || value === 'Ambas' ? value : '',
                         )
                       }}
                       className="min-h-12 rounded-btn border border-g500 bg-white px-3 text-[14px] text-ink"
                     >
                       <option value="">Elige una modalidad</option>
                       {modes.map((mode) => <option key={mode} value={mode}>{mode}</option>)}
+                      <option value="Ambas">Ambas modalidades</option>
                     </select>
                   </label>
                 ) : (
@@ -649,7 +698,7 @@ export function TutorOnboarding({
                 </dl>
               </section>
               <div className="rounded-card border border-g200 bg-white p-4 text-[13px] text-g700">
-                Tu disponibilidad semanal se guardará en Supabase junto con el registro. Cada horario tendrá una sola modalidad.
+                Tu disponibilidad semanal se guardará en Supabase junto con el registro. Puedes elegir una modalidad o ambas.
               </div>
             </>
           )}

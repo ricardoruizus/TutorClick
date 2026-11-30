@@ -10,7 +10,8 @@ const photo240 = (id: string) =>
 export const CATALOG_SUBJECTS = ['Matemáticas', 'Física', 'Química', 'Programación', 'Inglés']
 export const CATALOG_LEVELS = ['Secundaria', 'Preparatoria', 'Universidad']
 export const MERIDA_ZONES = ['Zona norte', 'Zona centro', 'Zona poniente', 'Zona oriente', 'Toda Mérida']
-export const WEEK_DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes']
+export const WEEK_DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+export const WEEK_DAY_NUMBERS = [1, 2, 3, 4, 5, 6, 0]
 
 export const MEETING_PLACES = [
   'Biblioteca central, zona norte',

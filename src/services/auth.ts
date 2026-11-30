@@ -55,6 +55,8 @@ export interface StudentRegistrationProfile {
   preferredMode: 'Presencial' | 'En línea' | 'Presencial y en línea'
 }
 
+export type TutorAvailabilityMode = TutorClassMode | 'Ambas'
+
 export interface TutorRegistrationProfile {
   biography: string
   subjects: string[]
@@ -66,7 +68,7 @@ export interface TutorRegistrationProfile {
   availabilityWeekdays: number[]
   availabilityStartTime: string
   availabilityEndTime: string
-  availabilityMode: TutorClassMode
+  availabilityMode: TutorAvailabilityMode
   profilePhoto?: File | null
   titleDocument: File
   licenseDocument: File

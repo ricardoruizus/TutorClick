@@ -114,6 +114,13 @@ async function getProfilePhotoUrl(bucket: string, path: string | null): Promise<
   return data.signedUrl
 }
 
+export async function getAdminProfilePhotoUrl(
+  role: 'alumno' | 'tutor',
+  path: string | null,
+): Promise<string | null> {
+  return getProfilePhotoUrl(role === 'alumno' ? STUDENT_AVATARS_BUCKET : TUTOR_AVATARS_BUCKET, path)
+}
+
 export async function uploadStudentProfilePhoto(
   userId: string,
   file: File,
@@ -235,6 +242,25 @@ export async function getTutorProfile(userId: string): Promise<TutorProfileRecor
     verificationRejectionReason: data.verification_rejection_reason,
     photoUrl,
   }
+}
+
+export async function listTutorClassModes(userId: string): Promise<TutorClassMode[]> {
+  const { data, error } = await getSupabaseClient()
+    .from('tutor_profiles')
+    .select('class_modes')
+    .eq('user_id', userId)
+    .single()
+  throwOnError(error, 'No se pudieron cargar las modalidades del tutor')
+  if (!data || !Array.isArray(data.class_modes)) {
+    throw new Error('Supabase devolvió modalidades del tutor no válidas.')
+  }
+  const modes = data.class_modes.filter(
+    (mode): mode is TutorClassMode => mode === 'Presencial' || mode === 'En línea',
+  )
+  if (modes.length !== data.class_modes.length) {
+    throw new Error('Supabase devolvió una modalidad del tutor no reconocida.')
+  }
+  return modes
 }
 
 export async function listTutorCredentialReviews(): Promise<TutorCredentialReviewRecord[]> {

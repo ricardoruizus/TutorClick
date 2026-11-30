@@ -316,12 +316,27 @@ export interface SavedPaymentState {
 export interface AdminUserRecord {
   id: string
   name: string
+  photoUrl: string | null
   email: string
   role: 'Alumno' | 'Tutor'
   status: 'Activo' | 'En revisión' | 'Suspendido'
   joined: string
+  suspensionReason: string | null
+  suspendedAt: string | null
   classes: number
   reports: number
+  career: string | null
+  preferredMode: PreferredMode | null
+  studentServiceZone: string | null
+  biography: string | null
+  subjects: string[]
+  educationLevel: string | null
+  hourlyRateMxn: number | null
+  classModes: ClassMode[]
+  tutorServiceZone: string | null
+  travelRadiusKm: number | null
+  verificationStatus: 'pending' | 'in_review' | 'verified' | 'rejected' | null
+  verificationRejectionReason: string | null
 }
 
 export interface VerificationRecord {

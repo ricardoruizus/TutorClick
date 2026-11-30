@@ -12,9 +12,9 @@ const money = (n: number) => `$${n.toFixed(2)} MXN`
 const MODES = ['Todas', 'Presencial', 'En línea', 'Híbrida'] as const
 
 export interface Filters { subjects: string[]; min: number; max: number; mode: (typeof MODES)[number]; rating: number; km: number; verified: boolean }
-export const DEFAULTS: Filters = { subjects: [], min: 100, max: 500, mode: 'Todas', rating: 0, km: 20, verified: false }
+export const DEFAULTS: Filters = { subjects: [], min: 100, max: 1000, mode: 'Todas', rating: 0, km: 20, verified: false }
 const activeCount = (f: Filters) =>
-  (f.subjects.length ? 1 : 0) + (f.min !== 100 || f.max !== 500 ? 1 : 0) + (f.mode !== 'Todas' ? 1 : 0) + (f.rating ? 1 : 0) + (f.km !== 20 ? 1 : 0) + (f.verified ? 1 : 0)
+  (f.subjects.length ? 1 : 0) + (f.min !== 100 || f.max !== 1000 ? 1 : 0) + (f.mode !== 'Todas' ? 1 : 0) + (f.rating ? 1 : 0) + (f.km !== 20 ? 1 : 0) + (f.verified ? 1 : 0)
 
 function apply(list: Tutor[], f: Filters, q: string) {
   const s = q.trim().toLowerCase()
@@ -147,9 +147,9 @@ function FilterSheet({ draft, setDraft, count, onClose, onApply }: { draft: Filt
           <Group title="Tarifa por hora" extra={`${money(draft.min)} a ${money(draft.max)}`}>
             <div className="flex flex-col gap-1">
               <label className="text-[12px] font-semibold text-g700" htmlFor="tmin">Mínima</label>
-              <input id="tmin" type="range" min={100} max={500} step={50} value={draft.min} onChange={(e) => set('min', Math.min(+e.target.value, draft.max))} className="h-11 w-full accent-ink" />
+              <input id="tmin" type="range" min={100} max={1000} step={50} value={draft.min} onChange={(e) => set('min', Math.min(+e.target.value, draft.max))} className="h-11 w-full accent-ink" />
               <label className="text-[12px] font-semibold text-g700" htmlFor="tmax">Máxima</label>
-              <input id="tmax" type="range" min={100} max={500} step={50} value={draft.max} onChange={(e) => set('max', Math.max(+e.target.value, draft.min))} className="h-11 w-full accent-ink" />
+              <input id="tmax" type="range" min={100} max={1000} step={50} value={draft.max} onChange={(e) => set('max', Math.max(+e.target.value, draft.min))} className="h-11 w-full accent-ink" />
             </div>
           </Group>
           <Group title="Modalidad">
@@ -477,7 +477,7 @@ export function SearchScreen({
                 <li className="flex items-center gap-2"><Check size={16} aria-hidden />Quita "Solo verificados" o cambia la modalidad</li>
               </ul>
               <div className="mt-2 flex w-full flex-col gap-2">
-                <Button full icon={SlidersHorizontal} onClick={() => setApplied({ ...applied, km: 20, rating: 0, verified: false, mode: 'Todas', min: 100, max: 500 })}>Ampliar filtros</Button>
+                <Button full icon={SlidersHorizontal} onClick={() => setApplied({ ...applied, km: 20, rating: 0, verified: false, mode: 'Todas', min: 100, max: 1000 })}>Ampliar filtros</Button>
                 <Button full variant="text" onClick={() => { setApplied(DEFAULTS); setQ(''); setMode('list') }}>Limpiar todo</Button>
               </div>
             </>

@@ -469,7 +469,71 @@ function UsersSection({ sessions }: { sessions: ClassSession[] }) {
       {selected && (
         <div className="absolute inset-y-0 right-0 z-20 w-[440px] overflow-y-auto border-l border-g200 bg-white p-5 shadow-xl">
           <div className="flex items-center justify-between"><h2 className="text-[20px] font-bold">Detalle del usuario</h2><button onClick={() => setSelectedId(null)} className="grid size-11 place-items-center rounded-full hover:bg-g100" aria-label="Cerrar detalle"><X size={20} /></button></div>
-          <section className="mt-4 rounded-card bg-g100 p-4"><div className="flex items-center gap-3"><span className="grid size-14 place-items-center rounded-full bg-ink font-bold text-white">{selected.name.split(' ').map((item) => item[0]).join('')}</span><div><h3 className="text-[18px] font-bold">{selected.name}</h3><p className="text-g600">{selected.id} · {selected.role}</p></div></div><dl className="mt-4 grid grid-cols-2 gap-3 text-[13px]"><div><dt className="text-g600">Correo</dt><dd className="font-semibold">{selected.email}</dd></div><div><dt className="text-g600">Estado</dt><dd><UserStatus status={selected.status} /></dd></div><div><dt className="text-g600">Clases</dt><dd className="font-semibold">{selected.classes}</dd></div><div><dt className="text-g600">Reportes</dt><dd className="font-semibold">{selected.reports}</dd></div></dl></section>
+          <section className="mt-4 rounded-card bg-g100 p-4">
+            <div className="flex items-center gap-3">
+              {selected.photoUrl ? (
+                <img
+                  src={selected.photoUrl}
+                  alt={`Foto de perfil de ${selected.name}`}
+                  className="size-14 rounded-full object-cover"
+                />
+              ) : (
+                <span className="grid size-14 place-items-center rounded-full bg-ink font-bold text-white">
+                  {selected.name.split(' ').map((item) => item[0]).join('').slice(0, 2)}
+                </span>
+              )}
+              <div><h3 className="text-[18px] font-bold">{selected.name}</h3><p className="text-g600">{selected.id} · {selected.role}</p></div>
+            </div>
+            <dl className="mt-4 grid grid-cols-2 gap-3 text-[13px]">
+              <div><dt className="text-g600">Correo</dt><dd className="font-semibold">{selected.email}</dd></div>
+              <div><dt className="text-g600">Estado</dt><dd><UserStatus status={selected.status} /></dd></div>
+              <div><dt className="text-g600">Registro</dt><dd className="font-semibold">{selected.joined}</dd></div>
+              <div><dt className="text-g600">Clases</dt><dd className="font-semibold">{selected.classes}</dd></div>
+              <div><dt className="text-g600">Reportes</dt><dd className="font-semibold">{selected.reports}</dd></div>
+            </dl>
+          </section>
+          {selected.status === 'Suspendido' && (
+            <section className="mt-4 rounded-card border border-err bg-err-bg p-4 text-[13px] text-err">
+              <h3 className="font-bold">Datos de suspensión</h3>
+              <p className="mt-1">
+                <strong>Fecha:</strong>{' '}
+                {selected.suspendedAt
+                  ? new Intl.DateTimeFormat('es-MX', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                      timeZone: 'America/Merida',
+                    }).format(new Date(selected.suspendedAt))
+                  : 'Sin información'}
+              </p>
+              <p className="mt-1 whitespace-pre-wrap">
+                <strong>Motivo:</strong> {selected.suspensionReason || 'Sin información'}
+              </p>
+            </section>
+          )}
+          <section className="mt-5">
+            <h3 className="mb-2 text-[16px] font-bold">Perfil público</h3>
+            {selected.role === 'Alumno' ? (
+              <dl className="grid grid-cols-2 gap-3 rounded-card border border-g200 bg-white p-4 text-[13px]">
+                <div><dt className="text-g600">Carrera</dt><dd className="font-semibold">{selected.career || 'Sin información'}</dd></div>
+                <div><dt className="text-g600">Modalidad preferida</dt><dd className="font-semibold">{selected.preferredMode || 'Sin información'}</dd></div>
+                <div className="col-span-2"><dt className="text-g600">Zona de servicio</dt><dd className="font-semibold">{selected.studentServiceZone || 'Sin información'}</dd></div>
+              </dl>
+            ) : (
+              <dl className="grid grid-cols-2 gap-3 rounded-card border border-g200 bg-white p-4 text-[13px]">
+                <div className="col-span-2"><dt className="text-g600">Biografía</dt><dd className="whitespace-pre-wrap font-semibold">{selected.biography || 'Sin información'}</dd></div>
+                <div className="col-span-2"><dt className="text-g600">Materias</dt><dd className="font-semibold">{selected.subjects.length > 0 ? selected.subjects.join(', ') : 'Sin información'}</dd></div>
+                <div><dt className="text-g600">Nivel educativo</dt><dd className="font-semibold">{selected.educationLevel || 'Sin información'}</dd></div>
+                <div><dt className="text-g600">Tarifa por hora</dt><dd className="font-semibold">{selected.hourlyRateMxn === null ? 'Sin información' : formatMoney(selected.hourlyRateMxn)}</dd></div>
+                <div><dt className="text-g600">Modalidades</dt><dd className="font-semibold">{selected.classModes.length > 0 ? selected.classModes.join(', ') : 'Sin información'}</dd></div>
+                <div><dt className="text-g600">Zona de servicio</dt><dd className="font-semibold">{selected.tutorServiceZone || 'Sin información'}</dd></div>
+                <div><dt className="text-g600">Radio de traslado</dt><dd className="font-semibold">{selected.travelRadiusKm === null ? 'Sin información' : `${selected.travelRadiusKm} km`}</dd></div>
+                <div><dt className="text-g600">Verificación</dt><dd className="font-semibold">{selected.verificationStatus || 'Sin información'}</dd></div>
+                {selected.verificationRejectionReason && (
+                  <div className="col-span-2"><dt className="text-g600">Motivo de rechazo</dt><dd className="font-semibold">{selected.verificationRejectionReason}</dd></div>
+                )}
+              </dl>
+            )}
+          </section>
           <h3 className="mb-2 mt-5 text-[16px] font-bold">Historial de clases</h3>
           <div className="flex flex-col gap-2">{sessions.filter((item) => item.studentId === selected.id || item.tutorId === selected.id).slice(0, 4).map((item) => <article key={item.id} className="rounded-btn border border-g200 p-3"><div className="flex justify-between"><p className="font-semibold">{item.subject}</p><StatusChip status={item.status} /></div><p className="mt-1 text-[12px] text-g600">{item.id} · {formatMoney(item.hourlyRate * 1.1)}</p></article>)}</div>
           <h3 className="mb-2 mt-5 text-[16px] font-bold">Reportes</h3>

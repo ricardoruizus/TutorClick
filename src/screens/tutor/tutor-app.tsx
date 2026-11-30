@@ -23,7 +23,7 @@ import type {
 import { logout, register, requestPasswordReset } from '../../services/auth'
 import { cancelFutureSeriesSessions } from '../../services/reservas'
 import { getPendingTutorPhoto, removePendingTutorPhoto } from '../../services/pending-tutor-photo'
-import { uploadTutorProfilePhoto } from '../../services/perfiles'
+import { listTutorClassModes, uploadTutorProfilePhoto } from '../../services/perfiles'
 import {
   deleteTutorWeeklyAvailability,
   cancelClassBooking,
@@ -114,6 +114,8 @@ export function TutorApp({
   const [detailSheet, setDetailSheet] = useState<DetailSheetKind | null>(null)
   const [activeThreadId, setActiveThreadId] = useState('')
   const [weeklyAvailability, setWeeklyAvailability] = useState<TutorWeeklyAvailability[]>([])
+  const [tutorClassModes, setTutorClassModes] = useState<ClassMode[]>([])
+  const [classModesError, setClassModesError] = useState<string | null>(null)
   const [bookings, setBookings] = useState<ClassBookingRecord[]>([])
   const [bookingsLoading, setBookingsLoading] = useState(true)
   const [availabilityLoading, setAvailabilityLoading] = useState(true)
@@ -199,6 +201,28 @@ export function TutorApp({
   }, [accountId])
 
   useEffect(() => {
+    if (current !== 'calendar') return
+    let active = true
+    void listTutorClassModes(accountId)
+      .then((modes) => {
+        if (active) {
+          setTutorClassModes(modes)
+          setClassModesError(null)
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setClassModesError(
+            error instanceof Error ? error.message : 'No se pudieron cargar las modalidades del tutor.',
+          )
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [accountId, current])
+
+  useEffect(() => {
     let active = true
     setBookingsLoading(true)
     void listMyClassBookings()
@@ -249,7 +273,7 @@ export function TutorApp({
     days: number[]
     start: string
     end: string
-    mode: ClassMode
+    mode: ClassMode | 'Ambas'
   }) {
     setAvailabilityLoading(true)
     setAvailabilityError(null)
@@ -434,6 +458,7 @@ export function TutorApp({
             role="tutor"
             sessions={tutorSessions}
             tutorBlocks={blocks}
+            tutorClassModes={tutorClassModes}
             weeklyAvailability={weeklyAvailability}
             bookings={bookings}
             bookingsError={bookingsError}
@@ -441,7 +466,7 @@ export function TutorApp({
             notificationsError={notificationsError}
             onMarkNotificationRead={handleMarkNotificationRead}
             availabilityLoading={availabilityLoading}
-            availabilityError={availabilityError}
+            availabilityError={availabilityError ?? classModesError}
             onToggleBlock={onToggleBlock}
             onUpdateBlock={onUpdateBlock}
             onApplyRecurringRule={applyAvailabilityRule}

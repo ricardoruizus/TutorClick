@@ -11,7 +11,7 @@ export interface WeeklyAvailabilityRule {
   weekdays: number[]
   startTime: string
   endTime: string
-  mode: ClassMode
+  mode: ClassMode | 'Ambas'
 }
 
 export interface AvailableClassSlot {

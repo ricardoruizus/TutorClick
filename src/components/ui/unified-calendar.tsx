@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Clock,
@@ -45,7 +46,6 @@ import {
 import { calcStudentTotal, calcTutorNet } from '../../services/pagos'
 import { isUpcomingStatus } from '../../services/calendario'
 import {
-  CALENDAR_WEEK_DAYS as WEEK_DAYS,
   DAY_LABELS,
   DAY_SHORT_LABELS,
   PROPOSAL_DAYS,
@@ -72,6 +72,57 @@ const MERIDA_TIME_ZONE = 'America/Merida'
 function formatBookingDate(startsAt: string, options: Intl.DateTimeFormatOptions) {
   return new Intl.DateTimeFormat('es-MX', {
     ...options,
+    timeZone: MERIDA_TIME_ZONE,
+  }).format(new Date(startsAt))
+}
+
+function meridaCalendarDate(value: Date | string): Date {
+  const date = value instanceof Date ? value : new Date(value)
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: MERIDA_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const year = Number(parts.find((part) => part.type === 'year')?.value)
+  const month = Number(parts.find((part) => part.type === 'month')?.value)
+  const day = Number(parts.find((part) => part.type === 'day')?.value)
+  return new Date(Date.UTC(year, month - 1, day))
+}
+
+function calendarDateKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`
+}
+
+function addCalendarDays(date: Date, amount: number): Date {
+  const result = new Date(date)
+  result.setUTCDate(result.getUTCDate() + amount)
+  return result
+}
+
+function startOfCalendarWeek(date: Date): Date {
+  const daysSinceMonday = (date.getUTCDay() + 6) % 7
+  return addCalendarDays(date, -daysSinceMonday)
+}
+
+function formatCalendarDate(date: Date, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat('es-MX', { ...options, timeZone: 'UTC' }).format(date)
+}
+
+function formatMonthHeading(date: Date): string {
+  const label = formatCalendarDate(date, { month: 'long', year: 'numeric' })
+  return label.charAt(0).toLocaleUpperCase('es-MX') + label.slice(1)
+}
+
+function bookingMonthKey(startsAt: string): string {
+  return calendarDateKey(meridaCalendarDate(startsAt)).slice(0, 7)
+}
+
+function bookingTime(startsAt: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
     timeZone: MERIDA_TIME_ZONE,
   }).format(new Date(startsAt))
 }
@@ -150,6 +201,7 @@ function BookingRequestsSection({
   role,
   bookings,
   error,
+  isHistory = false,
   onRespond,
   onCancel,
   onListRescheduleSlots,
@@ -160,6 +212,7 @@ function BookingRequestsSection({
   role: UserRole
   bookings: ClassBookingRecord[]
   error?: string | null
+  isHistory?: boolean
   onRespond?: (
     bookingId: string,
     response: Extract<ClassBookingRecord['status'], 'confirmed' | 'rejected'>,
@@ -261,7 +314,7 @@ function BookingRequestsSection({
   return (
     <section aria-labelledby="booking-requests-title" className="mb-4 rounded-card border border-g200 bg-white p-4 shadow-sm">
       <h2 id="booking-requests-title" className="mb-3 text-[16px] font-bold">
-        {role === 'tutor' ? 'Solicitudes de reserva' : 'Tus solicitudes de clase'}
+        {isHistory ? 'Historial de clases' : role === 'tutor' ? 'Solicitudes de reserva' : 'Tus solicitudes de clase'}
       </h2>
       {error && (
         <p role="alert" className="mb-3 rounded-btn border border-err bg-err-bg p-3 text-[13px] font-semibold text-err">
@@ -800,6 +853,7 @@ export function UnifiedCalendarScreen({
   role,
   sessions,
   tutorBlocks,
+  tutorClassModes = [],
   weeklyAvailability = [],
   bookings = [],
   bookingsError,
@@ -829,6 +883,7 @@ export function UnifiedCalendarScreen({
   role: UserRole
   sessions: ClassSession[]
   tutorBlocks: AvailabilityBlock[]
+  tutorClassModes?: ClassMode[]
   weeklyAvailability?: TutorWeeklyAvailability[]
   bookings?: ClassBookingRecord[]
   bookingsError?: string | null
@@ -838,7 +893,12 @@ export function UnifiedCalendarScreen({
   availabilityError?: string | null
   onToggleBlock?: (blockId: string) => void
   onUpdateBlock?: (blockId: string, patch: Partial<AvailabilityBlock>) => void
-  onApplyRecurringRule?: (rule: { days: number[]; start: string; end: string; mode: ClassMode }) => Promise<void>
+  onApplyRecurringRule?: (rule: {
+    days: number[]
+    start: string
+    end: string
+    mode: ClassMode | 'Ambas'
+  }) => Promise<void>
   onDeleteAvailability?: (slotId: string) => Promise<void>
   onRespondToBooking?: (
     bookingId: string,
@@ -865,7 +925,10 @@ export function UnifiedCalendarScreen({
 }) {
   const [view, setView] = useState<CalendarViewMode>('agenda')
   const [filter, setFilter] = useState<TimeFilter>('upcoming')
-  const [selectedMonthDay, setSelectedMonthDay] = useState<number>(23)
+  const [calendarDate, setCalendarDate] = useState(() => meridaCalendarDate(new Date()))
+  const [selectedMonthDateKey, setSelectedMonthDateKey] = useState(() =>
+    calendarDateKey(meridaCalendarDate(new Date())),
+  )
   const [historyQuery, setHistoryQuery] = useState('')
   const [historyTutorFilter, setHistoryTutorFilter] = useState('all')
   const [historyMonthFilter, setHistoryMonthFilter] = useState('all')
@@ -874,9 +937,14 @@ export function UnifiedCalendarScreen({
   const [ruleDays, setRuleDays] = useState<number[]>([1, 3, 5])
   const [ruleStart, setRuleStart] = useState('16:00')
   const [ruleEnd, setRuleEnd] = useState('19:00')
-  const [ruleMode, setRuleMode] = useState<ClassMode>('En línea')
+  const [ruleMode, setRuleMode] = useState<ClassMode | 'Ambas'>(
+    tutorClassModes.length === 1 ? tutorClassModes[0] : 'En línea',
+  )
   const [scheduleActionError, setScheduleActionError] = useState<string | null>(null)
   const [deletingAvailabilityId, setDeletingAvailabilityId] = useState('')
+  const recurrenceModes: (ClassMode | 'Ambas')[] = tutorClassModes.length === 2
+    ? [...tutorClassModes, 'Ambas']
+    : tutorClassModes
 
   function announceSaved() {
     setSavedToast(true)
@@ -935,14 +1003,47 @@ export function UnifiedCalendarScreen({
     [sessions],
   )
 
+  const upcomingBookings = useMemo(
+    () => bookings.filter((booking) =>
+      ['pending_confirmation', 'confirmed', 'reschedule_pending'].includes(booking.status),
+    ),
+    [bookings],
+  )
+
+  const historyBookings = useMemo(
+    () => bookings.filter((booking) =>
+      ['rejected', 'cancelled', 'completed'].includes(booking.status),
+    ),
+    [bookings],
+  )
+
+  const historyMonthOptions = useMemo(() => {
+    const options = new Map<string, string>()
+    for (const session of historySessions) {
+      const label = session.monthLabel ?? 'Noviembre 2026'
+      options.set(`session:${label}`, label)
+    }
+    for (const booking of historyBookings) {
+      const key = bookingMonthKey(booking.startsAt)
+      const label = formatBookingDate(booking.startsAt, { month: 'long', year: 'numeric' })
+      options.set(`booking:${key}`, label.charAt(0).toLocaleUpperCase('es-MX') + label.slice(1))
+    }
+    return Array.from(options.entries())
+  }, [historyBookings, historySessions])
+
   const historyPeople = useMemo(() => {
     const seen = new Map<string, string>()
     for (const s of historySessions) {
       if (role === 'alumno') seen.set(s.tutorId, s.tutorName)
       else seen.set(s.studentId, s.studentName)
     }
+    for (const booking of historyBookings) {
+      const id = role === 'alumno' ? booking.tutorUserId : booking.studentUserId
+      const name = role === 'alumno' ? booking.tutorName : booking.studentName
+      seen.set(id, name)
+    }
     return Array.from(seen.entries())
-  }, [historySessions, role])
+  }, [historyBookings, historySessions, role])
 
   const filteredHistory = useMemo(() => {
     const q = historyQuery.trim().toLowerCase()
@@ -950,7 +1051,7 @@ export function UnifiedCalendarScreen({
       const personId = role === 'alumno' ? s.tutorId : s.studentId
       if (historyTutorFilter !== 'all' && personId !== historyTutorFilter) return false
       const mLabel = s.monthLabel ?? 'Noviembre 2026'
-      if (historyMonthFilter !== 'all' && mLabel !== historyMonthFilter) return false
+      if (historyMonthFilter !== 'all' && historyMonthFilter !== `session:${mLabel}`) return false
       if (!q) return true
       const counterpart = role === 'alumno' ? s.tutorName : s.studentName
       return (
@@ -961,12 +1062,46 @@ export function UnifiedCalendarScreen({
     })
   }, [historySessions, historyQuery, historyTutorFilter, historyMonthFilter, role])
 
+  const filteredBookings = useMemo(() => {
+    const source = filter === 'upcoming' ? upcomingBookings : historyBookings
+    const q = historyQuery.trim().toLowerCase()
+    return source.filter((booking) => {
+      if (filter === 'history') {
+        const personId = role === 'alumno' ? booking.tutorUserId : booking.studentUserId
+        if (historyTutorFilter !== 'all' && personId !== historyTutorFilter) return false
+        if (
+          historyMonthFilter !== 'all' &&
+          historyMonthFilter !== `booking:${bookingMonthKey(booking.startsAt)}`
+        ) return false
+        if (!q) return true
+        const counterpart = role === 'alumno' ? booking.tutorName : booking.studentName
+        return counterpart.toLowerCase().includes(q)
+          || booking.subject.toLowerCase().includes(q)
+          || booking.id.toLowerCase().includes(q)
+      }
+      return true
+    }).sort((a, b) => filter === 'upcoming'
+      ? Date.parse(a.startsAt) - Date.parse(b.startsAt)
+      : Date.parse(b.startsAt) - Date.parse(a.startsAt))
+  }, [
+    filter,
+    historyBookings,
+    historyMonthFilter,
+    historyQuery,
+    historyTutorFilter,
+    role,
+    upcomingBookings,
+  ])
+
   const filtered = filter === 'upcoming' ? upcomingSessions : filteredHistory
   const hasActiveHistoryFilters =
     filter === 'history' &&
     (historyQuery.trim() !== '' || historyTutorFilter !== 'all' || historyMonthFilter !== 'all')
   const showTutorBlocks = role === 'tutor' && filter === 'upcoming'
-  const newCount = role === 'tutor' ? upcomingSessions.filter((s) => s.isNewForTutor).length : 0
+  const newCount = role === 'tutor'
+    ? upcomingSessions.filter((s) => s.isNewForTutor).length
+      + upcomingBookings.filter((booking) => booking.status === 'pending_confirmation').length
+    : 0
 
   // Series con 2 o más clases en la vista actual se agrupan juntas
   const seriesGroups = useMemo(() => {
@@ -997,16 +1132,62 @@ export function UnifiedCalendarScreen({
   // Horas para la cuadrícula semanal
   const weekHours = useMemo(() => {
     const hrs = new Set<string>(['09:00', '10:00', '12:00', '15:00', '16:00', '17:00', '19:00'])
+    for (const booking of filteredBookings) hrs.add(bookingTime(booking.startsAt))
     for (const s of filtered) hrs.add(s.time)
     if (showTutorBlocks) {
       for (const b of tutorBlocks) hrs.add(b.time)
     }
     return Array.from(hrs).sort()
-  }, [filtered, showTutorBlocks, tutorBlocks])
+  }, [filtered, filteredBookings, showTutorBlocks, tutorBlocks])
 
-  // Eventos del día elegido en Mes
-  const monthDaySessions = filtered.filter((s) => s.day === selectedMonthDay)
-  const monthDayBlocks = showTutorBlocks ? tutorBlocks.filter((b) => b.day === selectedMonthDay) : []
+  const weekStart = startOfCalendarWeek(calendarDate)
+  const weekDays = Array.from({ length: 7 }, (_, index) => addCalendarDays(weekStart, index))
+  const weekBookings = filteredBookings.filter((booking) =>
+    weekDays.some((day) => calendarDateKey(day) === calendarDateKey(meridaCalendarDate(booking.startsAt))),
+  )
+  const monthStart = new Date(Date.UTC(calendarDate.getUTCFullYear(), calendarDate.getUTCMonth(), 1))
+  const monthDayCount = new Date(Date.UTC(calendarDate.getUTCFullYear(), calendarDate.getUTCMonth() + 1, 0)).getUTCDate()
+  const monthCells: (Date | null)[] = [
+    ...Array.from({ length: monthStart.getUTCDay() }, () => null),
+    ...Array.from({ length: monthDayCount }, (_, index) => new Date(Date.UTC(
+      calendarDate.getUTCFullYear(),
+      calendarDate.getUTCMonth(),
+      index + 1,
+    ))),
+  ]
+  while (monthCells.length % 7 !== 0) monthCells.push(null)
+  const monthDayBookings = filteredBookings.filter((booking) =>
+    calendarDateKey(meridaCalendarDate(booking.startsAt)) === selectedMonthDateKey,
+  )
+  const selectedMonthDate = monthCells.find((day) => day && calendarDateKey(day) === selectedMonthDateKey) ?? monthStart
+  const monthDaySessions = filtered.filter(
+    (session) =>
+      session.day === selectedMonthDate.getUTCDate()
+      && (session.monthLabel ?? 'Noviembre 2026') === formatMonthHeading(monthStart),
+  )
+  const monthDayBlocks = showTutorBlocks
+    ? tutorBlocks.filter((block) => block.day === selectedMonthDate.getUTCDate())
+    : []
+
+  useEffect(() => {
+    if (tutorClassModes.length === 1 && ruleMode !== tutorClassModes[0]) {
+      setRuleMode(tutorClassModes[0])
+    }
+  }, [ruleMode, tutorClassModes])
+
+  function navigateCalendar(amount: number) {
+    if (view === 'week') {
+      setCalendarDate((currentDate) => addCalendarDays(currentDate, amount * 7))
+      return
+    }
+    const nextMonth = new Date(Date.UTC(
+      calendarDate.getUTCFullYear(),
+      calendarDate.getUTCMonth() + amount,
+      1,
+    ))
+    setCalendarDate(nextMonth)
+    setSelectedMonthDateKey(calendarDateKey(nextMonth))
+  }
 
   return (
     <div className="flex h-full w-full flex-col bg-white">
@@ -1046,7 +1227,10 @@ export function UnifiedCalendarScreen({
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setView(key)}
+                onClick={() => {
+                  setView(key)
+                  if (key === 'month') setSelectedMonthDateKey(calendarDateKey(calendarDate))
+                }}
                 className={cx(
                   'min-h-11 rounded-[10px] text-[14px] font-semibold transition-colors duration-200',
                   active ? 'bg-ink text-white' : 'text-ink hover:bg-g200/70',
@@ -1069,7 +1253,7 @@ export function UnifiedCalendarScreen({
             )}
           >
             {filter === 'upcoming' && <Check size={15} aria-hidden />}
-            Próximas ({upcomingSessions.length})
+            Próximas ({upcomingSessions.length + upcomingBookings.length})
           </button>
           <button
             type="button"
@@ -1081,7 +1265,7 @@ export function UnifiedCalendarScreen({
             )}
           >
             {filter === 'history' && <Check size={15} aria-hidden />}
-            Historial ({historySessions.length})
+            Historial ({historySessions.length + historyBookings.length})
           </button>
         </div>
 
@@ -1149,8 +1333,9 @@ export function UnifiedCalendarScreen({
                   className="min-h-11 w-full rounded-btn border border-g500 bg-white px-2.5 text-[13px] font-semibold text-ink outline-none focus:border-ink"
                 >
                   <option value="all">Todos los meses</option>
-                  <option value="Noviembre 2026">Noviembre 2026</option>
-                  <option value="Octubre 2026">Octubre 2026</option>
+                  {historyMonthOptions.map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -1163,8 +1348,8 @@ export function UnifiedCalendarScreen({
         <ListState
           count={
             role === 'tutor'
-              ? filtered.length + tutorBlocks.length + 1
-              : filtered.length + bookings.length + notifications.length + Number(!!bookingsError) + Number(!!notificationsError)
+              ? filtered.length + filteredBookings.length + tutorBlocks.length + 1
+              : filtered.length + filteredBookings.length + notifications.length + Number(!!bookingsError) + Number(!!notificationsError)
           }
           emptyTitle={filter === 'upcoming' ? 'Aún no tienes clases programadas' : 'Sin clases en tu historial'}
           emptyDescription="Solicita una clase presencial o en línea en Mérida. El Tutor debe confirmar la solicitud."
@@ -1179,11 +1364,12 @@ export function UnifiedCalendarScreen({
             onMarkRead={onMarkNotificationRead}
           />
         )}
-        {(bookings.length > 0 || bookingsError) && (
+        {view === 'agenda' && (filteredBookings.length > 0 || bookingsError) && (
           <BookingRequestsSection
             role={role}
-            bookings={bookings}
+            bookings={filteredBookings}
             error={bookingsError}
+            isHistory={filter === 'history'}
             onRespond={onRespondToBooking}
             onCancel={onCancelBooking}
             onListRescheduleSlots={onListRescheduleSlots}
@@ -1271,20 +1457,21 @@ export function UnifiedCalendarScreen({
                   <label className="flex flex-col gap-1 text-[12px] font-semibold text-g700">
                     Desde
                     <select value={ruleStart} onChange={(e) => setRuleStart(e.target.value)} className="min-h-11 rounded-btn border border-g500 bg-white px-2 text-[14px] text-ink">
-                      {['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'].map((time) => <option key={time} value={time}>{formatTimeChip(time)}</option>)}
+                      {['06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00'].map((time) => <option key={time} value={time}>{formatTimeChip(time)}</option>)}
                     </select>
                   </label>
                   <label className="flex flex-col gap-1 text-[12px] font-semibold text-g700">
                     Hasta
                     <select value={ruleEnd} onChange={(e) => setRuleEnd(e.target.value)} className="min-h-11 rounded-btn border border-g500 bg-white px-2 text-[14px] text-ink">
-                      {['10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00'].map((time) => <option key={time} value={time}>{formatTimeChip(time)}</option>)}
+                      {['07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00'].map((time) => <option key={time} value={time}>{formatTimeChip(time)}</option>)}
                     </select>
                   </label>
                 </div>
                 <div role="group" aria-label="Modalidad recurrente" className="grid grid-cols-2 gap-2">
-                  {(['Presencial', 'En línea'] as const).map((mode) => (
+                  {recurrenceModes.map((mode) => (
                     <button key={mode} type="button" aria-pressed={ruleMode === mode} onClick={() => setRuleMode(mode)} className={cx('flex min-h-11 items-center justify-center gap-1.5 rounded-btn border font-semibold', ruleMode === mode ? 'border-ink bg-ink text-white' : 'border-g300 bg-white')}>
-                      {mode === 'Presencial' ? <MapPin size={15} aria-hidden /> : <Video size={15} aria-hidden />}{mode}
+                      {mode === 'Presencial' ? <MapPin size={15} aria-hidden /> : mode === 'En línea' ? <Video size={15} aria-hidden /> : <Check size={15} aria-hidden />}
+                      {mode === 'Ambas' ? 'Ambas modalidades' : mode}
                     </button>
                   ))}
                 </div>
@@ -1294,7 +1481,7 @@ export function UnifiedCalendarScreen({
                 </p>
                 <Button
                   full
-                  disabled={ruleDays.length === 0 || ruleStart >= ruleEnd || !onApplyRecurringRule}
+                  disabled={ruleDays.length === 0 || ruleStart >= ruleEnd || recurrenceModes.length === 0 || !onApplyRecurringRule}
                   loading={availabilityLoading}
                   onClick={() => void applyRule()}
                 >
@@ -1305,7 +1492,7 @@ export function UnifiedCalendarScreen({
           </section>
         )}
         {/* Estado vacío del Alumno cuando no tiene clases */}
-        {hasActiveHistoryFilters && filtered.length === 0 ? (
+        {view === 'agenda' && hasActiveHistoryFilters && filtered.length === 0 && filteredBookings.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 rounded-card border border-dashed border-g300 bg-white px-6 py-10 text-center">
             <span className="grid size-14 place-items-center rounded-full bg-g100 text-ink">
               <Search size={24} aria-hidden />
@@ -1325,7 +1512,7 @@ export function UnifiedCalendarScreen({
               Limpiar filtros
             </Button>
           </div>
-        ) : role === 'alumno' && filtered.length === 0 ? (
+        ) : view === 'agenda' && role === 'alumno' && filtered.length === 0 && filteredBookings.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 rounded-card border border-dashed border-g300 bg-white px-6 py-10 text-center">
             <span className="grid size-16 place-items-center rounded-full bg-g100">
               <CalendarX size={28} aria-hidden />
@@ -1342,11 +1529,11 @@ export function UnifiedCalendarScreen({
           </div>
         ) : view === 'agenda' ? (
           <div className="flex flex-col gap-5">
-            {agendaDays.length === 0 ? (
+            {agendaDays.length === 0 && filteredBookings.length === 0 ? (
               <div className="rounded-card border border-dashed border-g300 bg-white p-6 text-center text-g600">
                 No hay registros en este periodo.
               </div>
-            ) : (
+            ) : agendaDays.length > 0 ? (
               agendaDays.map((dayNum) => {
                 const daySessions = filtered.filter((s) => s.day === dayNum)
                 const dayBlocks = showTutorBlocks
@@ -1406,126 +1593,137 @@ export function UnifiedCalendarScreen({
                   </section>
                 )
               })
-            )}
+            ) : null}
           </div>
         ) : view === 'week' ? (
           <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-[16px] font-bold">23 al 27 de noviembre de 2026</h3>
-              <span className="text-[12px] font-semibold text-g600">UTC-6</span>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-label="Semana anterior"
+                onClick={() => navigateCalendar(-1)}
+                className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-g100"
+              >
+                <ChevronLeft size={20} aria-hidden />
+              </button>
+              <h3 className="text-center text-[16px] font-bold">
+                {formatCalendarDate(weekDays[0], { day: 'numeric', month: 'short' })}
+                {' – '}
+                {formatCalendarDate(weekDays[6], { day: 'numeric', month: 'long', year: 'numeric' })}
+              </h3>
+              <button
+                type="button"
+                aria-label="Semana siguiente"
+                onClick={() => navigateCalendar(1)}
+                className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-g100"
+              >
+                <ChevronRight size={20} aria-hidden />
+              </button>
             </div>
 
-            <div className="overflow-hidden rounded-card border border-g200 bg-white">
-              <div className="grid grid-cols-[52px_repeat(5,minmax(0,1fr))] border-b border-g200 bg-g100 text-center text-[12px] font-semibold">
-                <span className="py-2 text-g600">Hora</span>
-                {WEEK_DAYS.map((d) => (
-                  <span key={d.day} className={cx('py-1.5', d.day === 23 && 'bg-ink text-white')}>
-                    <span className="block">{d.short}</span>
-                    <span className="text-[14px] font-bold">{d.num}</span>
-                  </span>
-                ))}
-              </div>
-
-              <div className="divide-y divide-g200">
-                {weekHours.map((hr) => (
-                  <div key={hr} className="grid grid-cols-[52px_repeat(5,minmax(0,1fr))] divide-x divide-g100">
-                    <span className="flex items-center justify-center px-1 py-2 text-[12px] font-semibold text-g600">
-                      {formatTimeChip(hr).replace(' ', '\n')}
+            <div className="overflow-x-auto rounded-card border border-g200 bg-white">
+              <div className="min-w-[760px]">
+                <div className="grid grid-cols-[56px_repeat(7,minmax(0,1fr))] border-b border-g200 bg-g100 text-center text-[12px] font-semibold">
+                  <span className="py-2 text-g600">Hora</span>
+                  {weekDays.map((day) => (
+                    <span key={calendarDateKey(day)} className="py-1.5">
+                      <span className="block">{formatCalendarDate(day, { weekday: 'short' })}</span>
+                      <span className="text-[14px] font-bold">{day.getUTCDate()}</span>
                     </span>
-                    {WEEK_DAYS.map((d) => {
-                      const cellSession = filtered.find((s) => s.day === d.day && s.time === hr)
-                      const cellBlock = showTutorBlocks
-                        ? tutorBlocks.find((b) => b.day === d.day && b.time === hr)
-                        : undefined
+                  ))}
+                </div>
 
-                      if (cellSession) {
-                        const isPending = cellSession.status === 'Reprogramación propuesta'
-                        const isErr = cellSession.status === 'Cancelada' || cellSession.status === 'En disputa'
-                        const isLive = cellSession.status === 'En curso'
-                        return (
-                          <button
-                            key={d.day}
-                            type="button"
-                            onClick={() => onOpenSession(cellSession.id)}
-                            aria-label={`${cellSession.subject} con ${role === 'alumno' ? cellSession.tutorName : cellSession.studentName}, ${cellSession.status}`}
-                            className={cx(
-                              'flex min-h-14 flex-col items-start justify-between p-1 text-left text-[12px] font-semibold transition-opacity hover:opacity-85',
-                              isPending
-                                ? 'bg-warn-bg text-warn'
-                                : isErr
-                                  ? 'bg-err-bg text-err'
-                                  : isLive
-                                    ? 'bg-info-bg text-info'
-                                    : 'bg-ok-bg text-ok',
-                            )}
-                          >
-                            <span className="line-clamp-2 leading-tight">
-                              {cellSession.subject.slice(0, 6)}.
-                            </span>
-                            <span className="flex items-center gap-0.5 text-[12px] font-bold">
-                              {role === 'tutor' && cellSession.isNewForTutor && <Sparkles size={11} aria-hidden />}
-                              {isPending ? 'Prop.' : isLive ? 'Curso' : isErr ? 'Cerr.' : 'Conf.'}
-                            </span>
-                          </button>
+                <div className="divide-y divide-g200">
+                  {weekHours.map((hour) => (
+                    <div key={hour} className="grid grid-cols-[56px_repeat(7,minmax(0,1fr))] divide-x divide-g100">
+                      <span className="flex items-center justify-center px-1 py-2 text-[12px] font-semibold text-g600">
+                        {formatTimeChip(hour)}
+                      </span>
+                      {weekDays.map((day) => {
+                        const dayKey = calendarDateKey(day)
+                        const cellBookings = weekBookings.filter(
+                          (booking) =>
+                            calendarDateKey(meridaCalendarDate(booking.startsAt)) === dayKey
+                            && bookingTime(booking.startsAt) === hour,
                         )
-                      }
-
-                      if (cellBlock) {
-                        const avail = cellBlock.state === 'disponible'
                         return (
-                          <button
-                            key={d.day}
-                            type="button"
-                            onClick={() => toggleBlock(cellBlock.id)}
-                            aria-label={`${DAY_SHORT_LABELS[d.day]} ${formatTimeChip(hr)}: ${avail ? 'Disponible' : 'Bloqueado'}`}
-                            className={cx(
-                              'flex min-h-14 flex-col items-center justify-center p-1 text-[12px] font-semibold',
-                              avail
-                                ? 'border border-g500 bg-white text-ink hover:bg-g100'
-                                : 'border border-dashed border-g300 bg-g100 text-g500',
-                            )}
-                          >
-                            {avail ? 'Disp.' : 'Bloq.'}
-                          </button>
+                          <div key={dayKey} className="flex min-h-14 flex-col gap-1 p-1">
+                            {cellBookings.map((booking) => {
+                              const counterpart = role === 'alumno' ? booking.tutorName : booking.studentName
+                              const pending = booking.status === 'pending_confirmation' || booking.status === 'reschedule_pending'
+                              const cancelled = booking.status === 'cancelled' || booking.status === 'rejected'
+                              return (
+                                <span
+                                  key={booking.id}
+                                  title={`${booking.subject} · ${counterpart}`}
+                                  className={cx(
+                                    'line-clamp-2 rounded px-1 py-1 text-[10px] font-semibold leading-tight',
+                                    pending ? 'bg-warn-bg text-warn' : cancelled ? 'bg-err-bg text-err' : 'bg-ok-bg text-ok',
+                                  )}
+                                >
+                                  {booking.subject}
+                                </span>
+                              )
+                            })}
+                          </div>
                         )
-                      }
-
-                      return <span key={d.day} className="min-h-14 bg-white" />
-                    })}
+                      })}
                   </div>
                 ))}
               </div>
             </div>
+            </div>
 
             <div className="flex flex-wrap gap-3 rounded-btn bg-white p-3 text-[12px] text-g700 border border-g200">
               <span className="inline-flex items-center gap-1 font-semibold text-ok">
-                <CheckCircle2 size={14} aria-hidden /> Confirmada
+                <CheckCircle2 size={14} aria-hidden /> Confirmada o completada
               </span>
               <span className="inline-flex items-center gap-1 font-semibold text-warn">
                 <CalendarClock size={14} aria-hidden /> Por confirmar
               </span>
-              <span className="inline-flex items-center gap-1 font-semibold text-info">
-                <PlayCircle size={14} aria-hidden /> En curso
+              <span className="inline-flex items-center gap-1 font-semibold text-err">
+                <XCircle size={14} aria-hidden /> Cancelada o rechazada
               </span>
-              {showTutorBlocks && (
-                <>
-                  <span className="inline-flex items-center gap-1 font-semibold text-ink">
-                    <Check size={14} aria-hidden /> Disp.: Disponible
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-g600">
-                    <Ban size={14} aria-hidden /> Bloq.: Bloqueado
-                  </span>
-                </>
-              )}
             </div>
+            {(weekBookings.length > 0 || bookingsError) && (
+              <BookingRequestsSection
+                role={role}
+                bookings={weekBookings}
+                error={bookingsError}
+                isHistory={filter === 'history'}
+                onRespond={onRespondToBooking}
+                onCancel={onCancelBooking}
+                onListRescheduleSlots={onListRescheduleSlots}
+                onProposeReschedule={onProposeReschedule}
+                onRespondToReschedule={onRespondToReschedule}
+                onComplete={onCompleteBooking}
+              />
+            )}
           </div>
         ) : (
-          /* Vista Mes: Noviembre 2026 */
           <div className="flex flex-col gap-4">
-            <section aria-label="Noviembre de 2026" className="rounded-card border border-g200 bg-white p-3.5">
+            <section aria-label={formatMonthHeading(monthStart)} className="rounded-card border border-g200 bg-white p-3.5">
               <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-[16px] font-bold">Noviembre 2026</h3>
-                <span className="text-[12px] font-semibold text-g600">Mérida (UTC-6)</span>
+                <button
+                  type="button"
+                  aria-label="Mes anterior"
+                  onClick={() => navigateCalendar(-1)}
+                  className="grid size-11 place-items-center rounded-full hover:bg-g100"
+                >
+                  <ChevronLeft size={20} aria-hidden />
+                </button>
+                <h3 className="text-[16px] font-bold">{formatMonthHeading(monthStart)}</h3>
+                <button
+                  type="button"
+                  aria-label="Mes siguiente"
+                  onClick={() => navigateCalendar(1)}
+                  className="grid size-11 place-items-center rounded-full hover:bg-g100"
+                >
+                  <ChevronRight size={20} aria-hidden />
+                </button>
+              </div>
+              <div className="mb-2 text-center text-[12px] font-semibold text-g600">
+                Mérida (UTC-6)
               </div>
               <div className="grid grid-cols-7 text-center text-[12px] font-semibold text-g600">
                 {['D', 'L', 'M', 'M', 'J', 'V', 'S'].map((d, idx) => (
@@ -1534,34 +1732,32 @@ export function UnifiedCalendarScreen({
                   </span>
                 ))}
               </div>
-              {/* Noviembre 2026 inicia en domingo (índice 0) */}
               <div className="grid grid-cols-7 gap-y-1">
-                {Array.from({ length: 30 }, (_, i) => i + 1).map((dayNum) => {
-                  const dayCls = filtered.filter((s) => s.day === dayNum)
-                  const dayBlk = showTutorBlocks ? tutorBlocks.filter((b) => b.day === dayNum) : []
-                  const selected = selectedMonthDay === dayNum
+                {monthCells.map((date, index) => {
+                  if (!date) return <span key={`empty-${index}`} className="size-11" aria-hidden />
+                  const dateKey = calendarDateKey(date)
+                  const dayBookings = filteredBookings.filter(
+                    (booking) => calendarDateKey(meridaCalendarDate(booking.startsAt)) === dateKey,
+                  )
+                  const selected = selectedMonthDateKey === dateKey
                   return (
                     <button
-                      key={dayNum}
+                      key={dateKey}
                       type="button"
-                      onClick={() => setSelectedMonthDay(dayNum)}
+                      onClick={() => setSelectedMonthDateKey(dateKey)}
                       aria-pressed={selected}
-                      aria-label={`${dayNum} de noviembre: ${dayCls.length} clases${showTutorBlocks ? `, ${dayBlk.length} bloques` : ''}`}
+                      aria-label={`${formatCalendarDate(date, { day: 'numeric', month: 'long' })}: ${dayBookings.length} reservas`}
                       className={cx(
                         'relative mx-auto flex size-11 flex-col items-center justify-center rounded-full text-[14px] font-semibold',
                         selected ? 'bg-ink text-white' : 'text-ink hover:bg-g100',
                       )}
                     >
-                      <span>{dayNum}</span>
-                      {(dayCls.length > 0 || dayBlk.length > 0) && (
-                        <span className="mt-0.5 flex items-center gap-0.5" aria-hidden>
-                          {dayCls.length > 0 && (
-                            <span className={cx('size-1.5 rounded-full', selected ? 'bg-white' : 'bg-ink')} />
-                          )}
-                          {dayBlk.length > 0 && (
-                            <span className={cx('size-1.5 rounded-sm border', selected ? 'border-white' : 'border-g600')} />
-                          )}
-                        </span>
+                      <span>{date.getUTCDate()}</span>
+                      {dayBookings.length > 0 && (
+                        <span
+                          className={cx('mt-0.5 size-1.5 rounded-full', selected ? 'bg-white' : 'bg-ink')}
+                          aria-hidden
+                        />
                       )}
                     </button>
                   )
@@ -1571,9 +1767,17 @@ export function UnifiedCalendarScreen({
 
             <section aria-label="Detalle del día seleccionado" className="flex flex-col gap-2.5">
               <h4 className="text-[14px] font-bold text-g700">
-                {DAY_SHORT_LABELS[selectedMonthDay] ?? `${selectedMonthDay} de noviembre`}
+                {formatCalendarDate(selectedMonthDate, {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                })}
               </h4>
-              {monthDaySessions.length === 0 && monthDayBlocks.length === 0 ? (
+              {monthDaySessions.length === 0
+                && monthDayBlocks.length === 0
+                && monthDayBookings.length === 0
+                && !bookingsError ? (
                 <div className="rounded-card border border-dashed border-g300 bg-white p-5 text-center">
                   <p className="text-g600">Sin actividad registrada en este día.</p>
                 </div>
@@ -1593,6 +1797,20 @@ export function UnifiedCalendarScreen({
                   {monthDayBlocks.map((b) => (
                     <AvailabilityBlockRow key={b.id} block={b} onToggle={toggleBlock} onModeChange={changeBlockMode} />
                   ))}
+                  {(monthDayBookings.length > 0 || bookingsError) && (
+                    <BookingRequestsSection
+                      role={role}
+                      bookings={monthDayBookings}
+                      error={bookingsError}
+                      isHistory={filter === 'history'}
+                      onRespond={onRespondToBooking}
+                      onCancel={onCancelBooking}
+                      onListRescheduleSlots={onListRescheduleSlots}
+                      onProposeReschedule={onProposeReschedule}
+                      onRespondToReschedule={onRespondToReschedule}
+                      onComplete={onCompleteBooking}
+                    />
+                  )}
                 </>
               )}
             </section>

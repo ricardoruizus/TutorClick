@@ -1,8 +1,8 @@
 export const MAX_GIVEN_NAMES_LENGTH = 80;
 export const MAX_SURNAME_LENGTH = 40;
 
-const GIVEN_NAMES_PATTERN = /^\p{L}\p{M}*(?:[ '’-]\p{L}\p{M}*)*$/u;
-const SURNAME_PATTERN = /^\p{L}\p{M}*(?:[-'’]\p{L}\p{M}*)*$/u;
+const GIVEN_NAMES_PATTERN = /^\p{L}[\p{L}\p{M}]*(?:[ '’-]\p{L}[\p{L}\p{M}]*)*$/u;
+const SURNAME_PATTERN = /^\p{L}[\p{L}\p{M}]*(?:[-'’]\p{L}[\p{L}\p{M}]*)*$/u;
 const EMAIL_PATTERN =
   /^(?=.{1,254}$)(?=.{1,64}@)[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 

@@ -606,15 +606,18 @@ function VerificationSection() {
   }, [refreshKey])
 
   const selected = records.find((item) => item.userId === selectedId) ?? null
+  const hasTitleDocument = Boolean(selected?.credentialDocuments.some((document) => document.kind === 'title'))
+  const hasLicenseDocument = Boolean(selected?.credentialDocuments.some((document) => document.kind === 'license'))
   const allChecked =
     checks.name &&
     checks.title &&
     checks.license &&
-    Boolean(selected?.titleDocumentPath && selected.licenseDocumentPath)
+    hasTitleDocument &&
+    hasLicenseDocument
   const canDecide =
     selected?.verificationStatus === 'pending' || selected?.verificationStatus === 'in_review'
   const hasCompleteDocuments =
-    Boolean(selected?.titleDocumentPath && selected.licenseDocumentPath)
+    hasTitleDocument && hasLicenseDocument
   const canReview = canDecide && hasCompleteDocuments
   const statusLabels: Record<TutorCredentialReviewStatus, ChipKey> = {
     pending: 'Pendiente',
@@ -757,7 +760,8 @@ function VerificationSection() {
                   <p className="mt-1 truncate text-[12px] text-g600">
                     {item.subjects.length > 0 ? item.subjects.join(', ') : 'Sin materias registradas'}
                   </p>
-                  {(!item.titleDocumentPath || !item.licenseDocumentPath) && (
+                  {(!item.credentialDocuments.some((document) => document.kind === 'title') ||
+                    !item.credentialDocuments.some((document) => document.kind === 'license')) && (
                     <p className="mt-1 text-[12px] font-semibold text-warn">
                       Expediente incompleto · faltan documentos
                     </p>
@@ -789,28 +793,37 @@ function VerificationSection() {
             {actionError && <p role="alert" className="mt-3 rounded-btn border border-err bg-err-bg p-3 font-semibold text-err">{actionError}</p>}
             <div className="mt-5 grid grid-cols-2 gap-3">
               {([
-                ['title', 'Título profesional', selected.titleDocumentPath],
-                ['license', 'Cédula profesional', selected.licenseDocumentPath],
-              ] as const).map(([kind, title, path]) => (
-                <article key={kind} className="rounded-card border border-g200 p-4">
-                  <FileText size={24} aria-hidden />
-                  <h3 className="mt-3 font-bold">{title}</h3>
-                  <p className="mt-1 truncate text-[12px] text-g600">
-                    {path ? path.split('/').pop() : 'Documento no recibido'}
-                  </p>
-                  {path && (
-                    <Button
-                      full
-                      variant="secondary"
-                      className="mt-3"
-                      disabled={openingPath === path}
-                      onClick={() => void openDocument(path)}
-                    >
-                      {openingPath === path ? 'Abriendo…' : 'Abrir documento privado'}
-                    </Button>
-                  )}
-                </article>
-              ))}
+                ['title', 'Título profesional'],
+                ['license', 'Cédula profesional'],
+              ] as const).map(([kind, title]) => {
+                const documents = selected.credentialDocuments.filter((document) => document.kind === kind)
+                return (
+                  <article key={kind} className="rounded-card border border-g200 p-4">
+                    <FileText size={24} aria-hidden />
+                    <h3 className="mt-3 font-bold">{title}</h3>
+                    {documents.length === 0 ? (
+                      <p className="mt-1 text-[12px] text-g600">Documento no recibido</p>
+                    ) : (
+                      <ul className="mt-2 flex flex-col gap-3">
+                        {documents.map((document) => (
+                          <li key={document.storagePath} className="min-w-0">
+                            <p className="truncate text-[12px] text-g600">{document.fileName}</p>
+                            <Button
+                              full
+                              variant="secondary"
+                              className="mt-2"
+                              disabled={openingPath === document.storagePath}
+                              onClick={() => void openDocument(document.storagePath)}
+                            >
+                              {openingPath === document.storagePath ? 'Abriendo…' : 'Abrir documento privado'}
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </article>
+                )
+              })}
             </div>
             <section className="mt-5 rounded-card border border-g200 p-4">
               <h3 className="font-bold">Datos del Tutor</h3>
@@ -861,7 +874,7 @@ function VerificationSection() {
                 </button>
               ))}
             </div>
-            {!selected.titleDocumentPath || !selected.licenseDocumentPath ? (
+            {!hasTitleDocument || !hasLicenseDocument ? (
               <p className="mt-4 rounded-btn border border-warn bg-warn-bg p-3 text-[12px] font-semibold text-warn">
                 Expediente incompleto. No puedes aprobarlo hasta recibir título profesional y cédula; aún puedes rechazar la solicitud indicando el motivo.
               </p>

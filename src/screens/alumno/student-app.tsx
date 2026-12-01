@@ -198,7 +198,7 @@ export function StudentApp({
   const [tutorsRefreshKey, setTutorsRefreshKey] = useState(0)
   const [tutorId, setTutorId] = useState('')
   const [availableSlots, setAvailableSlots] = useState<AvailableClassSlot[]>([])
-  const [availabilityLoading, setAvailabilityLoading] = useState(false)
+  const [availabilityLoading, setAvailabilityLoading] = useState(true)
   const [availabilityError, setAvailabilityError] = useState<string | null>(null)
   const [availabilityRefreshKey, setAvailabilityRefreshKey] = useState(0)
   const [requestError, setRequestError] = useState<string | null>(null)
@@ -325,7 +325,7 @@ export function StudentApp({
   }
 
   useEffect(() => {
-    if (current !== 'booking' || !tutor) return
+    if ((current !== 'profile' && current !== 'booking') || !tutor) return
     let active = true
     setAvailableSlots([])
     setAvailabilityLoading(true)
@@ -765,6 +765,10 @@ export function StudentApp({
                 sessionId: existingClass?.id ?? '',
               })
             }}
+            availability={availableSlots}
+            availabilityLoading={availabilityLoading}
+            availabilityError={availabilityError}
+            onRetryAvailability={() => setAvailabilityRefreshKey((value) => value + 1)}
             onBook={() => push('booking')}
           />
         )}

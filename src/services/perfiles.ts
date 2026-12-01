@@ -22,12 +22,19 @@ export interface TutorProfileRecord {
   travelRadiusKm: number | null
   titleDocumentPath: string | null
   licenseDocumentPath: string | null
+  credentialDocuments: TutorCredentialDocumentRecord[]
   verificationStatus: 'pending' | 'in_review' | 'verified' | 'rejected'
   verificationRejectionReason: string | null
   photoUrl: string | null
 }
 
 export type TutorCredentialReviewStatus = TutorProfileRecord['verificationStatus']
+
+export interface TutorCredentialDocumentRecord {
+  kind: TutorCredentialKind
+  storagePath: string
+  fileName: string
+}
 
 export interface TutorCredentialReviewRecord {
   userId: string
@@ -37,6 +44,7 @@ export interface TutorCredentialReviewRecord {
   educationLevel: string | null
   titleDocumentPath: string | null
   licenseDocumentPath: string | null
+  credentialDocuments: TutorCredentialDocumentRecord[]
   verificationStatus: TutorCredentialReviewStatus
   submittedAt: string | null
   reviewedAt: string | null
@@ -70,6 +78,13 @@ interface PublishedTutorRow {
   hourly_rate_mxn: number
   class_modes: string[]
   service_zone: string
+}
+
+interface CredentialDocumentRow {
+  tutor_user_id: string
+  kind: string
+  storage_path: string
+  file_name: string
 }
 
 const CREDENTIALS_BUCKET = 'tutor-credentials'
@@ -218,7 +233,8 @@ export async function updateStudentProfile(
 }
 
 export async function getTutorProfile(userId: string): Promise<TutorProfileRecord> {
-  const { data, error } = await getSupabaseClient()
+  const supabase = getSupabaseClient()
+  const { data, error } = await supabase
     .from('tutor_profiles')
     .select(
       'biography, subjects, education_level, hourly_rate_mxn, class_modes, service_zone, travel_radius_km, title_document_path, license_document_path, verification_status, verification_rejection_reason',
@@ -227,14 +243,18 @@ export async function getTutorProfile(userId: string): Promise<TutorProfileRecor
     .single()
   throwOnError(error, 'No se pudo cargar el perfil del tutor')
   if (!data) throw new Error('No se encontró el perfil del tutor.')
-  const { data: userProfile, error: userProfileError } = await getSupabaseClient()
-    .from('profiles')
-    .select('avatar_path')
-    .eq('id', userId)
-    .single()
-  throwOnError(userProfileError, 'No se pudo cargar la foto del perfil del tutor')
-  if (!userProfile) throw new Error('No se encontró la cuenta del tutor.')
-  const photoUrl = await getProfilePhotoUrl(TUTOR_AVATARS_BUCKET, userProfile.avatar_path)
+  const [userResult, documents] = await Promise.all([
+    supabase.from('profiles').select('avatar_path').eq('id', userId).single(),
+    listCredentialDocuments(userId),
+  ])
+  throwOnError(userResult.error, 'No se pudo cargar la foto del perfil del tutor')
+  if (!userResult.data) throw new Error('No se encontró la cuenta del tutor.')
+  const photoUrl = await getProfilePhotoUrl(TUTOR_AVATARS_BUCKET, userResult.data.avatar_path)
+  const credentialDocuments = withLegacyDocuments(
+    documents,
+    data.title_document_path,
+    data.license_document_path,
+  )
   return {
     biography: data.biography,
     subjects: data.subjects,
@@ -245,6 +265,7 @@ export async function getTutorProfile(userId: string): Promise<TutorProfileRecor
     travelRadiusKm: data.travel_radius_km,
     titleDocumentPath: data.title_document_path,
     licenseDocumentPath: data.license_document_path,
+    credentialDocuments,
     verificationStatus: data.verification_status,
     verificationRejectionReason: data.verification_rejection_reason,
     photoUrl,
@@ -273,11 +294,15 @@ export async function listTutorClassModes(userId: string): Promise<TutorClassMod
 export async function getTutorVerificationSummary(
   userId: string,
 ): Promise<TutorVerificationSummary> {
-  const { data, error } = await getSupabaseClient()
-    .from('tutor_profiles')
-    .select('verification_status, title_document_path, license_document_path, verification_rejection_reason')
-    .eq('user_id', userId)
-    .single()
+  const supabase = getSupabaseClient()
+  const [{ data, error }, documents] = await Promise.all([
+    supabase
+      .from('tutor_profiles')
+      .select('verification_status, title_document_path, license_document_path, verification_rejection_reason')
+      .eq('user_id', userId)
+      .single(),
+    listCredentialDocuments(userId),
+  ])
   throwOnError(error, 'No se pudo consultar el estado de verificación del tutor')
   if (!data) throw new Error('No se encontró el expediente del tutor.')
   if (
@@ -290,19 +315,19 @@ export async function getTutorVerificationSummary(
   }
   return {
     status: data.verification_status,
-    hasTitleDocument: Boolean(data.title_document_path),
-    hasLicenseDocument: Boolean(data.license_document_path),
+    hasTitleDocument: documents.some((document) => document.kind === 'title') || Boolean(data.title_document_path),
+    hasLicenseDocument: documents.some((document) => document.kind === 'license') || Boolean(data.license_document_path),
     rejectionReason: data.verification_rejection_reason,
   }
 }
 
 export async function listTutorCredentialReviews(): Promise<TutorCredentialReviewRecord[]> {
-  const { data, error } = await getSupabaseClient()
+  const supabase = getSupabaseClient()
+  const { data, error } = await supabase
     .from('tutor_profiles')
     .select(
       'user_id, subjects, education_level, title_document_path, license_document_path, verification_status, credential_submitted_at, verification_reviewed_at, verification_rejection_reason, profiles!inner(full_name, avatar_path)',
     )
-    .or('title_document_path.not.is.null,license_document_path.not.is.null,verification_status.in.(pending,in_review,rejected)')
     .order('credential_submitted_at', { ascending: true })
   throwOnError(error, 'No se pudieron cargar los expedientes de tutores')
 
@@ -318,8 +343,33 @@ export async function listTutorCredentialReviews(): Promise<TutorCredentialRevie
     verification_rejection_reason: string | null
     profiles: { full_name: string; avatar_path: string | null } | { full_name: string; avatar_path: string | null }[]
   }[] = data ?? []
+  if (rows.length === 0) return []
 
-  return Promise.all(rows.map(async (row) => {
+  const { data: documentData, error: documentsError } = await supabase
+    .from('tutor_credential_documents')
+    .select('tutor_user_id, kind, storage_path, file_name')
+    .in('tutor_user_id', rows.map((row) => row.user_id))
+    .order('created_at')
+  throwOnError(documentsError, 'No se pudieron cargar los documentos de credenciales')
+  const documentsByTutor = new Map<string, TutorCredentialDocumentRecord[]>()
+  for (const row of (documentData ?? []) as CredentialDocumentRow[]) {
+    if (row.kind !== 'title' && row.kind !== 'license') {
+      throw new Error('Supabase devolvió una categoría de documento no reconocida.')
+    }
+    const current = documentsByTutor.get(row.tutor_user_id) ?? []
+    current.push({ kind: row.kind, storagePath: row.storage_path, fileName: row.file_name })
+    documentsByTutor.set(row.tutor_user_id, current)
+  }
+  const reviewRows = rows.filter((row) =>
+    row.title_document_path !== null ||
+    row.license_document_path !== null ||
+    documentsByTutor.has(row.user_id) ||
+    row.verification_status === 'pending' ||
+    row.verification_status === 'in_review' ||
+    row.verification_status === 'rejected',
+  )
+
+  return Promise.all(reviewRows.map(async (row) => {
     const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles
     if (!profile?.full_name) {
       throw new Error('No se encontró el nombre de un tutor en su expediente.')
@@ -333,6 +383,11 @@ export async function listTutorCredentialReviews(): Promise<TutorCredentialRevie
       throw new Error('Supabase devolvió un estado de verificación no reconocido.')
     }
 
+    const credentialDocuments = withLegacyDocuments(
+      documentsByTutor.get(row.user_id) ?? [],
+      row.title_document_path,
+      row.license_document_path,
+    )
     return {
       userId: row.user_id,
       tutorName: profile.full_name,
@@ -341,6 +396,7 @@ export async function listTutorCredentialReviews(): Promise<TutorCredentialRevie
       educationLevel: row.education_level,
       titleDocumentPath: row.title_document_path,
       licenseDocumentPath: row.license_document_path,
+      credentialDocuments,
       verificationStatus: row.verification_status,
       submittedAt: row.credential_submitted_at,
       reviewedAt: row.verification_reviewed_at,
@@ -431,8 +487,14 @@ export async function uploadTutorCredential(
   kind: TutorCredentialKind,
   file: File,
 ): Promise<string> {
-  if (!ALLOWED_DOCUMENT_TYPES.has(file.type) || file.size > MAX_DOCUMENT_BYTES) {
-    throw new Error('Usa un archivo PDF, JPG o PNG de máximo 10 MB.')
+  if (
+    !ALLOWED_DOCUMENT_TYPES.has(file.type) ||
+    file.size < 1 ||
+    file.size > MAX_DOCUMENT_BYTES ||
+    file.name.length < 1 ||
+    file.name.length > 255
+  ) {
+    throw new Error('Usa un archivo PDF, JPG o PNG no vacío de máximo 10 MB y nombre de hasta 255 caracteres.')
   }
 
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
@@ -443,18 +505,22 @@ export async function uploadTutorCredential(
     .upload(path, file, { contentType: file.type, upsert: false })
   throwOnError(uploadError, 'No se pudo subir el documento')
 
-  const documentColumn =
-    kind === 'title' ? 'title_document_path' : 'license_document_path'
   const { data, error: updateError } = await supabase
-    .from('tutor_profiles')
-    .update({ [documentColumn]: path })
-    .eq('user_id', userId)
-    .select('user_id')
-    .maybeSingle()
+    .from('tutor_credential_documents')
+    .insert({
+      tutor_user_id: userId,
+      kind,
+      storage_path: path,
+      file_name: file.name,
+      content_type: file.type,
+      file_size: file.size,
+    })
+    .select('storage_path')
+    .single()
 
   if (updateError || !data) {
     const cleanup = await supabase.storage.from(CREDENTIALS_BUCKET).remove([path])
-    const failure = updateError?.message ?? 'No se encontró el perfil del tutor.'
+    const failure = updateError?.message ?? 'No se pudo registrar el documento.'
     const cleanupFailure = cleanup.error?.message
     throw new Error(
       cleanupFailure
@@ -464,6 +530,40 @@ export async function uploadTutorCredential(
   }
 
   return path
+}
+
+async function listCredentialDocuments(userId: string): Promise<TutorCredentialDocumentRecord[]> {
+  const { data, error } = await getSupabaseClient()
+    .from('tutor_credential_documents')
+    .select('kind, storage_path, file_name')
+    .eq('tutor_user_id', userId)
+    .order('created_at')
+  throwOnError(error, 'No se pudieron cargar los documentos del tutor')
+
+  return ((data ?? []) as Omit<CredentialDocumentRow, 'tutor_user_id'>[]).map((row) => {
+    if (row.kind !== 'title' && row.kind !== 'license') {
+      throw new Error('Supabase devolvió una categoría de documento no reconocida.')
+    }
+    return { kind: row.kind, storagePath: row.storage_path, fileName: row.file_name }
+  })
+}
+
+function withLegacyDocuments(
+  documents: TutorCredentialDocumentRecord[],
+  titlePath: string | null,
+  licensePath: string | null,
+): TutorCredentialDocumentRecord[] {
+  const result = [...documents]
+  for (const [kind, path] of [['title', titlePath], ['license', licensePath]] as const) {
+    if (path && !result.some((document) => document.storagePath === path)) {
+      result.unshift({
+        kind,
+        storagePath: path,
+        fileName: path.split('/').pop() ?? path,
+      })
+    }
+  }
+  return result
 }
 
 export async function createTutorCredentialUrl(path: string): Promise<string> {

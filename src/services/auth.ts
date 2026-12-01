@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 
 import type { AuthRole, PortalPath, UserRole } from '../types'
 import type { TutorClassMode } from './perfiles'
-import { uploadTutorCredential, uploadTutorProfilePhoto } from './perfiles'
+import { uploadTutorProfilePhoto } from './perfiles'
 import { savePendingTutorPhoto } from './pending-tutor-photo'
 import { getSupabaseClient, isSupabaseConfigured } from './supabase'
 
@@ -44,7 +44,6 @@ export type RegistrationResult =
   | {
       ok: true
       emailConfirmationRequired: boolean
-      credentialsPendingConfirmation?: boolean
       profilePhotoPending?: boolean
       warning?: string
     }
@@ -70,8 +69,8 @@ export interface TutorRegistrationProfile {
   availabilityEndTime: string
   availabilityMode: TutorAvailabilityMode
   profilePhoto?: File | null
-  titleDocument: File
-  licenseDocument: File
+  titleDocuments: File[]
+  licenseDocuments: File[]
 }
 
 export type RegistrationProfile = StudentRegistrationProfile | TutorRegistrationProfile
@@ -454,6 +453,41 @@ export async function verifyAdminTwoFactor(
   }
 }
 
+interface TutorRegistrationResponse {
+  ok: true
+  userId: string
+  emailConfirmationRequired: boolean
+  session: { access_token: string; refresh_token: string } | null
+  uploadSessionId: string
+  uploadSessionToken: string
+  uploads: { clientId: string; path: string; token: string }[]
+}
+
+function isTutorRegistrationResponse(value: unknown): value is TutorRegistrationResponse {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const response = value as Record<string, unknown>
+  const session = response.session
+  return response.ok === true &&
+    typeof response.userId === 'string' &&
+    typeof response.emailConfirmationRequired === 'boolean' &&
+    (session === null || (
+      typeof session === 'object' &&
+      session !== null &&
+      typeof (session as Record<string, unknown>).access_token === 'string' &&
+      typeof (session as Record<string, unknown>).refresh_token === 'string'
+    )) &&
+    typeof response.uploadSessionId === 'string' &&
+    typeof response.uploadSessionToken === 'string' &&
+    Array.isArray(response.uploads) &&
+    response.uploads.every((upload) =>
+      typeof upload === 'object' &&
+      upload !== null &&
+      typeof (upload as Record<string, unknown>).clientId === 'string' &&
+      typeof (upload as Record<string, unknown>).path === 'string' &&
+      typeof (upload as Record<string, unknown>).token === 'string',
+    )
+}
+
 export async function register(
   role: UserRole,
   rawEmail: string,
@@ -462,28 +496,147 @@ export async function register(
   profile: RegistrationProfile,
 ): Promise<RegistrationResult> {
   try {
-    let metadata: Record<string, string | number | string[] | number[]>
-    if (role === 'alumno' && 'career' in profile) {
-      metadata = {
-        career: profile.career,
-        preferred_mode: profile.preferredMode,
+    if (role === 'tutor') {
+      if (!('biography' in profile)) {
+        return { ok: false, message: 'Los datos del perfil no coinciden con el rol seleccionado.' }
       }
-    } else if (role === 'tutor' && 'biography' in profile) {
-      metadata = {
-        biography: profile.biography,
-        subjects: profile.subjects,
-        education_level: profile.educationLevel,
-        hourly_rate_mxn: profile.hourlyRateMxn,
-        class_modes: profile.classModes,
-        service_zone: profile.serviceZone,
-        travel_radius_km: profile.travelRadiusKm,
-        availability_weekdays: profile.availabilityWeekdays,
-        availability_start_time: profile.availabilityStartTime,
-        availability_end_time: profile.availabilityEndTime,
-        availability_mode: profile.availabilityMode,
+
+      const supabase = getSupabaseClient()
+      const credentialUploads = [
+        ...profile.titleDocuments.map((file) => ({ file, kind: 'title' as const })),
+        ...profile.licenseDocuments.map((file) => ({ file, kind: 'license' as const })),
+      ]
+      const documents = credentialUploads.map(({ file, kind }) => ({
+        client_id: crypto.randomUUID(),
+        kind,
+        file_name: file.name,
+        content_type: file.type,
+        file_size: file.size,
+      }))
+      const { data, error } = await supabase.functions.invoke<unknown>('register-tutor', {
+        body: {
+          action: 'register',
+          email: rawEmail.trim().toLowerCase(),
+          password,
+          fullName: fullName.trim(),
+          redirectTo: window.location.origin,
+          profile: {
+            biography: profile.biography,
+            subjects: profile.subjects,
+            educationLevel: profile.educationLevel,
+            hourlyRateMxn: profile.hourlyRateMxn,
+            classModes: profile.classModes,
+            serviceZone: profile.serviceZone,
+            travelRadiusKm: profile.travelRadiusKm,
+            availabilityWeekdays: profile.availabilityWeekdays,
+            availabilityStartTime: profile.availabilityStartTime,
+            availabilityEndTime: profile.availabilityEndTime,
+            availabilityMode: profile.availabilityMode,
+          },
+          documents,
+        },
+      })
+      if (error) throw new Error(error.message)
+      if (!isTutorRegistrationResponse(data)) {
+        throw new Error('La función de registro devolvió una respuesta inválida.')
       }
-    } else {
+
+      let warning: string | undefined
+      let profilePhotoPending = false
+      const addWarning = (message: string) => {
+        warning = [warning, message].filter(Boolean).join(' ')
+      }
+
+      try {
+        for (const upload of data.uploads) {
+          const index = documents.findIndex((document) => document.client_id === upload.clientId)
+          const file = credentialUploads[index]?.file
+          if (index < 0 || !file) throw new Error('No se pudo asociar un archivo con su permiso de carga.')
+          const { error: uploadError } = await supabase.storage
+            .from('tutor-credentials')
+            .uploadToSignedUrl(upload.path, upload.token, file, {
+              contentType: file.type,
+              upsert: false,
+            })
+          if (uploadError) throw new Error(`No se pudo subir ${file.name}: ${uploadError.message}`)
+        }
+
+        const { error: finalizeError } = await supabase.functions.invoke('register-tutor', {
+          body: {
+            action: 'finalize',
+            uploadSessionId: data.uploadSessionId,
+            uploadSessionToken: data.uploadSessionToken,
+          },
+        })
+        if (finalizeError) throw new Error(finalizeError.message)
+      } catch (uploadError) {
+        let cleanupWarning = ''
+        const { error: cancelError } = await supabase.functions.invoke('register-tutor', {
+          body: {
+            action: 'cancel',
+            uploadSessionId: data.uploadSessionId,
+            uploadSessionToken: data.uploadSessionToken,
+          },
+        })
+        if (cancelError) cleanupWarning = ` No se pudieron limpiar las cargas incompletas: ${cancelError.message}`
+        addWarning(
+          `La cuenta se creó, pero no se completó el envío de documentos. Inicia sesión y vuelve a cargarlos desde Más → Credenciales. ${
+            uploadError instanceof Error ? uploadError.message : 'Error desconocido al subir documentos.'
+          }${cleanupWarning}`,
+        )
+      }
+
+      if (data.session) {
+        const { data: sessionData, error: sessionError } = await supabase.auth.setSession(data.session)
+        if (sessionError) throw new Error(`La cuenta se creó, pero no se pudo iniciar sesión: ${sessionError.message}`)
+        const sessionUpdateError = await updateSessionFromAuth(sessionData.session)
+        if (sessionUpdateError) throw new Error(sessionUpdateError)
+        if (profile.profilePhoto) {
+          try {
+            await uploadTutorProfilePhoto(data.userId, profile.profilePhoto)
+          } catch (photoError) {
+            try {
+              await savePendingTutorPhoto(data.userId, profile.profilePhoto)
+              profilePhotoPending = true
+              addWarning('La foto no se pudo subir ahora; se reintentará al volver a iniciar sesión.')
+            } catch (saveError) {
+              addWarning(
+                `No se pudo subir ni conservar la foto en este dispositivo. Vuelve a seleccionarla desde Más → Perfil. ${
+                  saveError instanceof Error ? saveError.message : 'Error desconocido al guardar la foto.'
+                }`,
+              )
+            }
+            if (photoError instanceof Error) addWarning(photoError.message)
+          }
+        }
+      } else if (profile.profilePhoto) {
+        try {
+          await savePendingTutorPhoto(data.userId, profile.profilePhoto)
+          profilePhotoPending = true
+        } catch (saveError) {
+          addWarning(
+            `La foto no pudo guardarse en este dispositivo; vuelve a seleccionarla desde Más → Perfil después de confirmar el correo. ${
+              saveError instanceof Error ? saveError.message : 'Error desconocido al guardar la foto.'
+            }`,
+          )
+        }
+      }
+
+      return {
+        ok: true,
+        emailConfirmationRequired: data.emailConfirmationRequired,
+        profilePhotoPending,
+        warning,
+      }
+    }
+
+    if (!('career' in profile)) {
       return { ok: false, message: 'Los datos del perfil no coinciden con el rol seleccionado.' }
+    }
+    let metadata: Record<string, string | number | string[] | number[]>
+    metadata = {
+      career: profile.career,
+      preferred_mode: profile.preferredMode,
     }
     const supabase = getSupabaseClient()
     const { data, error } = await supabase.auth.signUp({
@@ -502,7 +655,6 @@ export async function register(
     if (!data.user) return { ok: false, message: 'Supabase no devolvió el usuario creado.' }
 
     let warning: string | undefined
-    let credentialsPendingConfirmation = false
     let profilePhotoPending = false
     const addWarning = (message: string) => {
       warning = [warning, message].filter(Boolean).join(' ')
@@ -510,58 +662,10 @@ export async function register(
     if (data.session) {
       const sessionError = await updateSessionFromAuth(data.session)
       if (sessionError) return { ok: false, message: sessionError }
-      if (role === 'tutor') {
-        if (!('titleDocument' in profile)) {
-          return { ok: false, message: 'Faltan los documentos profesionales del tutor.' }
-        }
-        try {
-          await uploadTutorCredential(data.user.id, 'title', profile.titleDocument)
-          await uploadTutorCredential(data.user.id, 'license', profile.licenseDocument)
-        } catch (uploadError) {
-          addWarning(
-            uploadError instanceof Error
-              ? uploadError.message
-              : 'No se pudieron guardar ambos documentos. Puedes reintentarlo desde Credenciales.',
-          )
-        }
-        if ('profilePhoto' in profile && profile.profilePhoto) {
-          try {
-            await uploadTutorProfilePhoto(data.user.id, profile.profilePhoto)
-          } catch (uploadError) {
-            try {
-              await savePendingTutorPhoto(data.user.id, profile.profilePhoto)
-              profilePhotoPending = true
-              addWarning('La foto no se pudo subir ahora; se reintentará al volver a iniciar sesión.')
-            } catch (saveError) {
-              addWarning(
-                `No se pudo subir ni conservar la foto en este dispositivo. Vuelve a seleccionarla desde Más → Perfil. ${
-                  saveError instanceof Error ? saveError.message : ''
-                }`,
-              )
-            }
-            if (uploadError instanceof Error) addWarning(uploadError.message)
-          }
-        }
-      }
-    } else if (role === 'tutor') {
-      credentialsPendingConfirmation = true
-      if ('profilePhoto' in profile && profile.profilePhoto) {
-        try {
-          await savePendingTutorPhoto(data.user.id, profile.profilePhoto)
-          profilePhotoPending = true
-        } catch (saveError) {
-          addWarning(
-            `La foto no pudo guardarse en este dispositivo; vuelve a seleccionarla desde Más → Perfil después de confirmar el correo. ${
-              saveError instanceof Error ? saveError.message : ''
-            }`,
-          )
-        }
-      }
     }
     return {
       ok: true,
       emailConfirmationRequired: !data.session,
-      credentialsPendingConfirmation,
       profilePhotoPending,
       warning,
     }

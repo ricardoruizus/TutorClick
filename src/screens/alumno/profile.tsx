@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import {
-  ChevronLeft, Heart, Star, MapPin, Video, Shuffle, BadgeCheck, MessageCircle, CalendarDays, CalendarX, Bell, Check,
+  ChevronLeft, Heart, Star, MapPin, Video, Shuffle, BadgeCheck, MessageCircle, CalendarDays, Check,
   Sparkles, GraduationCap, Clock, MessageSquareOff, Info,
 } from 'lucide-react'
 import { Button, StatusChip, Avatar } from '../../components/ui/ds'
 import { CARLOS, JORGE, LUIS } from '../../data/mock'
 import type { ProfileViewData as Profile } from '../../types'
+import type { AvailableClassSlot } from '../../services/agenda'
 
 const cx = (...a: (string | false | undefined)[]) => a.filter(Boolean).join(' ')
 const money = (n: number) => `$${n.toFixed(2)} MXN`
@@ -87,7 +88,10 @@ export function TutorProfile({
   onBack,
   onBook,
   onMessage,
-  onPickSlot,
+  availability,
+  availabilityLoading = false,
+  availabilityError,
+  onRetryAvailability,
 }: {
   p: Profile
   label?: string
@@ -95,9 +99,12 @@ export function TutorProfile({
   fav?: boolean
   onToggleFav?: () => void
   onBack?: () => void
-  onBook?: (pickedSlot: string | null) => void
+  onBook?: () => void
   onMessage?: () => void
-  onPickSlot?: (slotLabel: string | null) => void
+  availability?: AvailableClassSlot[]
+  availabilityLoading?: boolean
+  availabilityError?: string | null
+  onRetryAvailability?: () => void
 }) {
   const [localFav, setLocalFav] = useState(false)
   const fav = controlledFav ?? localFav
@@ -105,9 +112,19 @@ export function TutorProfile({
     if (onToggleFav) onToggleFav()
     else setLocalFav(!localFav)
   }
-  const [slot, setSlot] = useState<string | null>(p.slots[0] ?? null)
-  const [notify, setNotify] = useState(false)
-  const noSlots = p.slots.length === 0
+  const profileSlots = availability?.map((item) => ({
+    key: `${item.startsAt}-${item.mode}`,
+    label: new Intl.DateTimeFormat('es-MX', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: 'America/Merida',
+    }).format(new Date(item.startsAt)),
+    mode: item.mode,
+  })) ?? p.slots.map((label) => ({ key: label, label, mode: null }))
+  const noSlots = !availabilityLoading && profileSlots.length === 0
   const Mode = p.modeIcon
   const inner = (
     <div
@@ -176,37 +193,34 @@ export function TutorProfile({
         </Sec>
 
         <Sec id={`${label}-h`} title="Próximos horarios">
-          {noSlots ? (
+          {availabilityLoading ? (
+            <p role="status" className="rounded-card border border-g200 bg-white p-4 text-g600">
+              Cargando horarios disponibles…
+            </p>
+          ) : availabilityError ? (
+            <div className="rounded-card border border-err bg-err-bg p-4 text-err">
+              <p role="alert" className="font-semibold">{availabilityError}</p>
+              <Button variant="secondary" className="mt-3" onClick={onRetryAvailability}>Reintentar</Button>
+            </div>
+          ) : noSlots ? (
             <div className="flex flex-col items-center gap-2 rounded-card border border-dashed border-g300 px-5 py-6 text-center">
-              <span className="grid size-14 place-items-center rounded-full bg-g100"><CalendarX size={26} aria-hidden /></span>
+              <span className="grid size-14 place-items-center rounded-full bg-g100"><CalendarDays size={26} aria-hidden /></span>
               <h3 className="text-[16px] font-bold">Sin horarios próximos</h3>
-              <p className="text-g600">La disponibilidad de horarios todavía no está conectada. Por ahora no puedes reservar.</p>
-              <Button variant="secondary" icon={notify ? Check : Bell} onClick={() => setNotify(!notify)} aria-pressed={notify}>{notify ? 'Aviso activado en esta sesión' : 'Avisarme cuando haya'}</Button>
+              <p className="text-g600">Este Tutor no tiene horarios disponibles para los próximos 30 días.</p>
+              {availability && <Button variant="secondary" onClick={onRetryAvailability}>Actualizar horarios</Button>}
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Horarios disponibles">
-                {p.slots.map((s) => {
-                  const on = slot === s
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => {
-                        const next = on ? null : s
-                        setSlot(next)
-                        onPickSlot?.(next)
-                      }}
-                      className={cx('inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 px-4 text-[14px] font-semibold', on ? 'border-ink bg-ink text-white' : 'border-g500')}
-                    >
-                      {on ? <Check size={16} aria-hidden /> : <CalendarDays size={16} aria-hidden />}{s}
-                    </button>
-                  )
-                })}
+              <div className="flex flex-col gap-2" aria-label="Horarios disponibles">
+                {profileSlots.slice(0, 6).map((item) => (
+                  <div key={item.key} className="flex min-h-11 items-center justify-between gap-3 rounded-btn border border-g200 bg-white px-3 py-2">
+                    <span className="flex items-center gap-2 font-semibold"><CalendarDays size={16} aria-hidden />{item.label}</span>
+                    {item.mode && <span className="shrink-0 text-[12px] text-g600">{item.mode}</span>}
+                  </div>
+                ))}
               </div>
               <p className="mt-3 flex items-center gap-1.5 text-g600"><Clock size={16} aria-hidden />Hora de Mérida (UTC-6)</p>
-              <Button variant="text" className="mt-1 -ml-3" onClick={() => onBook?.(slot)}>Ver calendario completo</Button>
+              <Button variant="text" className="mt-1 -ml-3" onClick={onBook}>Ver calendario completo</Button>
             </>
           )}
         </Sec>
@@ -215,7 +229,7 @@ export function TutorProfile({
       </div>
       <div className="flex shrink-0 gap-3 border-t border-g200 bg-white px-4 pb-6 pt-3 shadow-[0_-4px_12px_rgba(0,0,0,.06)]">
         <Button variant="secondary" icon={MessageCircle} className="flex-1 !px-3" onClick={onMessage}>Enviar mensaje</Button>
-        <Button className="flex-1 !px-3" disabled={noSlots} onClick={() => onBook?.(slot)}>Reservar clase</Button>
+        <Button className="flex-1 !px-3" disabled={noSlots || availabilityLoading || Boolean(availabilityError)} onClick={onBook}>Reservar clase</Button>
       </div>
     </div>
   )

@@ -63,6 +63,7 @@ import {
   uploadTutorProfilePhoto,
   type TutorClassMode,
   type TutorCredentialKind,
+  type TutorCredentialDocumentRecord,
   type TutorProfileRecord,
   type TutorVerificationSummary,
 } from '../../services/perfiles'
@@ -175,10 +176,8 @@ export function TutorOnboarding({
   const [modes, setModes] = useState<TutorClassMode[]>([])
   const [zone, setZone] = useState('')
   const [radius, setRadius] = useState('')
-  const [titleFile, setTitleFile] = useState('')
-  const [licenseFile, setLicenseFile] = useState('')
-  const [titleDocument, setTitleDocument] = useState<File | null>(null)
-  const [licenseDocument, setLicenseDocument] = useState<File | null>(null)
+  const [titleDocuments, setTitleDocuments] = useState<File[]>([])
+  const [licenseDocuments, setLicenseDocuments] = useState<File[]>([])
   const [profilePhoto, setProfilePhoto] = useState<File | null>(null)
   const [availableDays, setAvailableDays] = useState<string[]>([])
   const [startTime, setStartTime] = useState('16:00')
@@ -220,8 +219,8 @@ export function TutorOnboarding({
       setError('Completa la biografía, materias, nivel, tarifa entre $100 y $1,000, modalidad y zona.')
       return false
     }
-    if (step === 3 && (!titleDocument || !licenseDocument)) {
-      setError('Adjunta tu título y tu cédula para continuar.')
+    if (step === 3 && (titleDocuments.length === 0 || licenseDocuments.length === 0)) {
+      setError('Adjunta al menos un título y una cédula para continuar.')
       return false
     }
     if (step === 4 && (
@@ -257,19 +256,33 @@ export function TutorOnboarding({
     if (step < 5) setStep((value) => value + 1)
   }
 
-  function handleFile(
-    file: File | undefined,
-    setName: (name: string) => void,
-    setDocument: (document: File) => void,
-  ) {
-    if (!file) return
+  function addCredentialFiles(fileList: FileList | null, kind: 'title' | 'license') {
+    if (!fileList || fileList.length === 0) return
+    const files = Array.from(fileList)
     const allowed = ['application/pdf', 'image/jpeg', 'image/png']
-    if (!allowed.includes(file.type) || file.size > 10 * 1024 * 1024) {
-      setError('Usa un archivo PDF, JPG o PNG de máximo 10 MB.')
+    if (files.some((file) =>
+      !allowed.includes(file.type) ||
+      file.size < 1 ||
+      file.size > 10 * 1024 * 1024 ||
+      file.name.length < 1 ||
+      file.name.length > 255,
+    )) {
+      setError('Usa archivos PDF, JPG o PNG no vacíos de máximo 10 MB y nombres de hasta 255 caracteres.')
       return
     }
-    setName(file.name)
-    setDocument(file)
+    const currentFiles = kind === 'title' ? titleDocuments : licenseDocuments
+    if (currentFiles.length + files.length > 10) {
+      setError('Puedes adjuntar hasta 10 archivos por categoría.')
+      return
+    }
+    const addFiles = (previous: File[]) => [
+      ...previous,
+      ...files.filter((file) => !previous.some((item) =>
+        item.name === file.name && item.size === file.size && item.lastModified === file.lastModified,
+      )),
+    ]
+    if (kind === 'title') setTitleDocuments(addFiles)
+    else setLicenseDocuments(addFiles)
     setError(null)
   }
 
@@ -281,8 +294,8 @@ export function TutorOnboarding({
     }
     setIsSubmitting(true)
     try {
-      if (!titleDocument || !licenseDocument) {
-        setError('Adjunta tu título y tu cédula antes de crear la cuenta.')
+      if (titleDocuments.length === 0 || licenseDocuments.length === 0) {
+        setError('Adjunta al menos un título y una cédula antes de crear la cuenta.')
         return
       }
       if (!availabilityMode) {
@@ -305,17 +318,14 @@ export function TutorOnboarding({
         availabilityEndTime: endTime,
         availabilityMode,
         profilePhoto,
-        titleDocument,
-        licenseDocument,
+        titleDocuments,
+        licenseDocuments,
       })
       if (!result.ok) {
         setError(result.message)
       } else if (result.emailConfirmationRequired) {
         setConfirmationRequired(true)
         const notices = []
-        if (result.credentialsPendingConfirmation) {
-          notices.push('Confirma tu correo e inicia sesión para cargar tus documentos privados desde Más → Credenciales.')
-        }
         if (result.profilePhotoPending) {
           notices.push('La foto quedó guardada en este navegador y se subirá a tu perfil al iniciar sesión después de confirmar el correo. Si usas otro navegador o dispositivo, vuelve a seleccionarla en Más → Perfil.')
         }
@@ -373,7 +383,7 @@ export function TutorOnboarding({
             <div className="mt-4 rounded-card border border-info bg-info-bg p-3.5 text-[14px] text-info">
               <p className="flex items-start gap-2 font-semibold">
                 <ShieldCheck size={18} className="mt-0.5 shrink-0" aria-hidden />
-                Tu perfil y disponibilidad ya están guardados. Confirma el correo para entrar y completar la carga de credenciales.
+                Confirma tu correo para activar la cuenta. El aviso de esta pantalla indica si tus documentos quedaron enviados a revisión.
               </p>
             </div>
           )}
@@ -550,6 +560,7 @@ export function TutorOnboarding({
                   <div className="flex flex-col gap-1">
                     <FieldLabel htmlFor="tutor-zone">Zona de servicio</FieldLabel>
                     <select id="tutor-zone" value={zone} onChange={(e) => setZone(e.target.value)} className="min-h-12 rounded-btn border border-g500 bg-white px-3">
+                      <option value="" disabled>Elige una opción</option>
                       {MERIDA_ZONES.map((item) => <option key={item}>{item}</option>)}
                     </select>
                   </div>
@@ -573,22 +584,55 @@ export function TutorOnboarding({
                 <p className="text-[13px] font-semibold">Aceptamos PDF, JPG o PNG de máximo 10 MB por archivo.</p>
               </div>
               {[
-                { label: 'Título profesional', filename: titleFile, setName: setTitleFile, setFile: setTitleDocument, id: 'title-upload' },
-                { label: 'Cédula profesional', filename: licenseFile, setName: setLicenseFile, setFile: setLicenseDocument, id: 'license-upload' },
-              ].map(({ label, filename, setName, setFile, id }) => (
-                <section key={id as string} className="rounded-card border border-g200 bg-white p-4">
+                { label: 'Título profesional', files: titleDocuments, kind: 'title' as const, id: 'title-upload' },
+                { label: 'Cédula profesional', files: licenseDocuments, kind: 'license' as const, id: 'license-upload' },
+              ].map(({ label, files, kind, id }) => (
+                <section key={id} className="rounded-card border border-g200 bg-white p-4">
                   <div className="flex items-center gap-3">
                     <span className="grid size-11 shrink-0 place-items-center rounded-full bg-g100"><GraduationCap size={21} aria-hidden /></span>
                     <div className="min-w-0 flex-1">
                       <h3 className="font-bold">{label}</h3>
-                      <p className="truncate text-[12px] text-g600">{filename || 'Sin archivo'}</p>
+                      <p className="text-[12px] text-g600">
+                        {files.length === 0 ? 'Sin archivos' : `${files.length} archivo${files.length === 1 ? '' : 's'} adjunto${files.length === 1 ? '' : 's'}`}
+                      </p>
                     </div>
-                    {filename && <CheckCircle2 size={20} className="shrink-0 text-ok" aria-label="Archivo adjunto" />}
+                    {files.length > 0 && <CheckCircle2 size={20} className="shrink-0 text-ok" aria-label="Archivos adjuntos" />}
                   </div>
                   <label htmlFor={id} className="mt-3 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-btn border-2 border-ink font-semibold">
-                    <Upload size={17} aria-hidden /> {filename ? 'Reemplazar archivo' : 'Adjuntar archivo'}
-                    <input id={id} type="file" accept=".pdf,.jpg,.jpeg,.png" className="sr-only" onChange={(e) => handleFile(e.target.files?.[0], setName, setFile)} />
+                    <Upload size={17} aria-hidden /> Agregar archivos
+                    <input
+                      id={id}
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png"
+                      multiple
+                      className="sr-only"
+                      onChange={(e) => {
+                        const selected = e.target.files
+                        addCredentialFiles(selected, kind)
+                        e.target.value = ''
+                      }}
+                    />
                   </label>
+                  {files.length > 0 && (
+                    <ul className="mt-2 flex flex-col gap-1">
+                      {files.map((file, index) => (
+                        <li key={`${file.name}-${file.lastModified}-${index}`} className="flex items-center justify-between gap-2 text-[12px]">
+                          <span className="truncate">{file.name}</span>
+                          <button
+                            type="button"
+                            className="shrink-0 font-semibold underline"
+                            onClick={() => {
+                              const update = (current: File[]) => current.filter((_, fileIndex) => fileIndex !== index)
+                              if (kind === 'title') setTitleDocuments(update)
+                              else setLicenseDocuments(update)
+                            }}
+                          >
+                            Quitar
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </section>
               ))}
             </>
@@ -694,7 +738,7 @@ export function TutorOnboarding({
                   <div><dt className="text-[12px] font-semibold text-g600">Materias y nivel</dt><dd className="font-bold">{selectedSubjects.join(', ')} · {level}</dd></div>
                   <div><dt className="text-[12px] font-semibold text-g600">Tarifa</dt><dd className="font-bold">{formatMoney(Number(rate))}/h</dd></div>
                   <div><dt className="text-[12px] font-semibold text-g600">Modalidad y zona</dt><dd className="font-bold">{modes.join(' y ')} · {zone}, {radius} km</dd></div>
-                  <div><dt className="text-[12px] font-semibold text-g600">Credenciales</dt><dd className="flex items-center gap-1.5 font-bold text-g700"><FileCheck2 size={16} aria-hidden /> {titleFile} · {licenseFile}</dd></div>
+                  <div><dt className="text-[12px] font-semibold text-g600">Credenciales</dt><dd className="flex items-center gap-1.5 font-bold text-g700"><FileCheck2 size={16} aria-hidden /> {titleDocuments.length} título(s) · {licenseDocuments.length} cédula(s)</dd></div>
                   <div><dt className="text-[12px] font-semibold text-g600">Disponibilidad</dt><dd className="font-bold">{availableDays.join(', ')} · {formatTimeChip(startTime)} a {formatTimeChip(endTime)} · {availabilityMode}</dd></div>
                 </dl>
               </section>
@@ -1194,8 +1238,8 @@ export function TutorMoreScreen({
   const [profilePhoto, setProfilePhoto] = useState<string | null>(null)
   const [verificationStatus, setVerificationStatus] = useState<TutorProfileRecord['verificationStatus']>('pending')
   const [verificationRejectionReason, setVerificationRejectionReason] = useState<string | null>(null)
-  const [credentialPaths, setCredentialPaths] = useState<Record<TutorCredentialKind, string | null>>({ title: null, license: null })
-  const [credentialFiles, setCredentialFiles] = useState<Record<TutorCredentialKind, File | null>>({ title: null, license: null })
+  const [credentialDocuments, setCredentialDocuments] = useState<TutorCredentialDocumentRecord[]>([])
+  const [credentialFiles, setCredentialFiles] = useState<Record<TutorCredentialKind, File[]>>({ title: [], license: [] })
   const [profileLoading, setProfileLoading] = useState(true)
   const [profileError, setProfileError] = useState<string | null>(null)
   const [profileSaving, setProfileSaving] = useState(false)
@@ -1226,7 +1270,7 @@ export function TutorMoreScreen({
         setProfilePhoto(profile.photoUrl)
         setVerificationStatus(profile.verificationStatus)
         setVerificationRejectionReason(profile.verificationRejectionReason)
-        setCredentialPaths({ title: profile.titleDocumentPath, license: profile.licenseDocumentPath })
+        setCredentialDocuments(profile.credentialDocuments)
         setProfileError(null)
       })
       .catch((error: unknown) => {
@@ -1286,17 +1330,20 @@ export function TutorMoreScreen({
     setCredentialError(null)
     setCredentialMessage(null)
     try {
-      const selected = (Object.entries(credentialFiles) as [TutorCredentialKind, File | null][])
-        .filter((entry): entry is [TutorCredentialKind, File] => entry[1] !== null)
+      const selected = (Object.entries(credentialFiles) as [TutorCredentialKind, File[]][])
+        .flatMap(([kind, files]) => files.map((file) => [kind, file] as const))
       if (selected.length === 0) throw new Error('Selecciona al menos un documento.')
       for (const [kind, file] of selected) {
         const path = await uploadTutorCredential(userId, kind, file)
-        setCredentialPaths((previous) => ({ ...previous, [kind]: path }))
-        setCredentialFiles((previous) => ({ ...previous, [kind]: null }))
+        setCredentialDocuments((previous) => [...previous, { kind, storagePath: path, fileName: file.name }])
+        setCredentialFiles((previous) => ({
+          ...previous,
+          [kind]: previous[kind].filter((item) => item !== file),
+        }))
         setVerificationStatus('pending')
         setVerificationRejectionReason(null)
       }
-      setCredentialMessage('Documento cargado de forma privada. Está pendiente de revisión.')
+      setCredentialMessage('Documentos cargados de forma privada. Están pendientes de revisión.')
     } catch (error) {
       setCredentialError(error instanceof Error ? error.message : 'No se pudieron cargar los documentos.')
     } finally {
@@ -1514,42 +1561,89 @@ export function TutorMoreScreen({
               {[
                 { kind: 'title' as const, name: 'Título profesional' },
                 { kind: 'license' as const, name: 'Cédula profesional' },
-              ].map((doc) => (
+              ].map((doc) => {
+                const documents = credentialDocuments.filter((item) => item.kind === doc.kind)
+                const selectedFiles = credentialFiles[doc.kind]
+                return (
                 <section key={doc.name} className="rounded-card border border-g200 bg-white p-4">
                   <div className="flex items-start gap-3">
                     <FileText size={22} className="mt-0.5 shrink-0" aria-hidden />
                     <div className="min-w-0 flex-1">
                       <h2 className="font-bold">{doc.name}</h2>
-                      <p className="truncate text-[12px] text-g600">
-                        {credentialFiles[doc.kind]?.name ?? credentialPaths[doc.kind]?.split('/').pop() ?? 'Aún no has cargado este documento'}
+                      <p className="text-[12px] text-g600">
+                        {documents.length > 0 ? `${documents.length} documento${documents.length === 1 ? '' : 's'} cargado${documents.length === 1 ? '' : 's'}` : 'Aún no has cargado este documento'}
                       </p>
                     </div>
-                    {credentialPaths[doc.kind] && <StatusChip status={verificationLabel} />}
+                    {documents.length > 0 && <StatusChip status={verificationLabel} />}
                   </div>
-                  {credentialPaths[doc.kind] && (
-                    <button type="button" className="mt-2 text-[13px] font-semibold underline" onClick={() => {
-                      const path = credentialPaths[doc.kind]
-                      if (!path) return
-                      void createTutorCredentialUrl(path)
-                        .then((url) => window.open(url, '_blank', 'noopener,noreferrer'))
-                        .catch((error: unknown) => setCredentialError(error instanceof Error ? error.message : 'No se pudo abrir el documento.'))
-                    }}>Abrir documento privado</button>
+                  {documents.length > 0 && (
+                    <ul className="mt-2 flex flex-col gap-1">
+                      {documents.map((document) => (
+                        <li key={document.storagePath} className="flex items-center justify-between gap-2 text-[12px]">
+                          <span className="truncate">{document.fileName}</span>
+                          <button type="button" className="shrink-0 font-semibold underline" onClick={() => {
+                            void createTutorCredentialUrl(document.storagePath)
+                              .then((url) => window.open(url, '_blank', 'noopener,noreferrer'))
+                              .catch((error: unknown) => setCredentialError(error instanceof Error ? error.message : 'No se pudo abrir el documento.'))
+                          }}>Abrir</button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {selectedFiles.length > 0 && (
+                    <ul className="mt-2 flex flex-col gap-1">
+                      {selectedFiles.map((file, index) => (
+                        <li key={`${file.name}-${file.lastModified}-${index}`} className="flex items-center justify-between gap-2 text-[12px]">
+                          <span className="truncate">{file.name}</span>
+                          <button type="button" className="shrink-0 font-semibold underline" onClick={() => {
+                            setCredentialFiles((previous) => ({
+                              ...previous,
+                              [doc.kind]: previous[doc.kind].filter((_, fileIndex) => fileIndex !== index),
+                            }))
+                          }}>Quitar</button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                   <label className="mt-3 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-btn border-2 border-ink bg-white font-semibold">
-                    <Upload size={16} aria-hidden /> {credentialPaths[doc.kind] ? 'Reemplazar documento' : 'Cargar documento'}
-                    <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="sr-only" onChange={(e) => {
-                      const file = e.target.files?.[0] ?? null
-                      setCredentialFiles((previous) => ({ ...previous, [doc.kind]: file }))
+                    <Upload size={16} aria-hidden /> Agregar documentos
+                    <input type="file" accept=".pdf,.jpg,.jpeg,.png" multiple className="sr-only" onChange={(e) => {
+                      const files = Array.from(e.target.files ?? [])
+                      e.target.value = ''
+                      if (files.some((file) =>
+                        !['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) ||
+                        file.size < 1 ||
+                        file.size > 10 * 1024 * 1024 ||
+                        file.name.length < 1 ||
+                        file.name.length > 255,
+                      )) {
+                        setCredentialError('Usa archivos PDF, JPG o PNG no vacíos de máximo 10 MB y nombres de hasta 255 caracteres.')
+                        return
+                      }
+                      if (documents.length + selectedFiles.length + files.length > 10) {
+                        setCredentialError('Puedes adjuntar hasta 10 archivos por categoría.')
+                        return
+                      }
+                      setCredentialFiles((previous) => ({
+                        ...previous,
+                        [doc.kind]: [
+                          ...previous[doc.kind],
+                          ...files.filter((file) => !previous[doc.kind].some((item) =>
+                            item.name === file.name && item.size === file.size && item.lastModified === file.lastModified,
+                          )),
+                        ],
+                      }))
                       setCredentialError(null)
                       setCredentialMessage(null)
                     }} />
                   </label>
                 </section>
-              ))}
+                )
+              })}
 
               {credentialError && <p role="alert" className="rounded-btn border border-err bg-err-bg p-3 font-semibold text-err">{credentialError}</p>}
               {credentialMessage && <p role="status" className="rounded-btn border-l-4 border-ok bg-ok-bg p-3 font-semibold text-ok">{credentialMessage}</p>}
-              <Button full disabled={credentialSaving || !credentialFiles.title && !credentialFiles.license} onClick={() => void saveCredentials()}>{credentialSaving ? 'Cargando…' : 'Guardar documentos'}</Button>
+              <Button full disabled={credentialSaving || credentialFiles.title.length === 0 && credentialFiles.license.length === 0} onClick={() => void saveCredentials()}>{credentialSaving ? 'Cargando…' : 'Guardar documentos'}</Button>
               <p className="flex items-start gap-2 rounded-btn bg-g100 p-3 text-[12px] text-g700">
                 <ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden />
                 Tus documentos son privados, se almacenan de forma segura y nunca se muestran completos a los Alumnos.

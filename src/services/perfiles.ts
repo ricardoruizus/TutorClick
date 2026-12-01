@@ -302,7 +302,7 @@ export async function listTutorCredentialReviews(): Promise<TutorCredentialRevie
     .select(
       'user_id, subjects, education_level, title_document_path, license_document_path, verification_status, credential_submitted_at, verification_reviewed_at, verification_rejection_reason, profiles!inner(full_name, avatar_path)',
     )
-    .or('title_document_path.not.is.null,license_document_path.not.is.null,verification_status.eq.pending')
+    .or('title_document_path.not.is.null,license_document_path.not.is.null,verification_status.in.(pending,in_review,rejected)')
     .order('credential_submitted_at', { ascending: true })
   throwOnError(error, 'No se pudieron cargar los expedientes de tutores')
 

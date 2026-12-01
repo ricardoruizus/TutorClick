@@ -555,6 +555,7 @@ function VerificationSection() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [checks, setChecks] = useState({ name: false, title: false, license: false })
   const [rejecting, setRejecting] = useState(false)
+  const [rejectionCountdown, setRejectionCountdown] = useState(5)
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -563,6 +564,19 @@ function VerificationSection() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [openingPath, setOpeningPath] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!rejecting) {
+      setRejectionCountdown(5)
+      return
+    }
+
+    setRejectionCountdown(5)
+    const intervalId = window.setInterval(() => {
+      setRejectionCountdown((remaining) => Math.max(remaining - 1, 0))
+    }, 1000)
+    return () => window.clearInterval(intervalId)
+  }, [rejecting])
 
   useEffect(() => {
     let active = true
@@ -849,7 +863,7 @@ function VerificationSection() {
             </div>
             {!selected.titleDocumentPath || !selected.licenseDocumentPath ? (
               <p className="mt-4 rounded-btn border border-warn bg-warn-bg p-3 text-[12px] font-semibold text-warn">
-                Expediente incompleto. El Tutor debe enviar título profesional y cédula antes de que puedas revisar o decidir.
+                Expediente incompleto. No puedes aprobarlo hasta recibir título profesional y cédula; aún puedes rechazar la solicitud indicando el motivo.
               </p>
             ) : null}
             <Button
@@ -865,10 +879,10 @@ function VerificationSection() {
               full
               variant="destructive"
               className="mt-2"
-              disabled={!canReview || saving}
+              disabled={!canDecide || saving}
               onClick={() => { setRejecting(true); setReason(''); setReasonError(false) }}
             >
-              Rechazar
+              Rechazar solicitud
             </Button>
           </aside>
         </main>
@@ -877,7 +891,9 @@ function VerificationSection() {
         <div className="fixed inset-0 z-40 grid place-items-center bg-black/50 p-6">
           <div role="dialog" aria-modal="true" className="w-full max-w-lg rounded-card bg-white p-6 shadow-xl">
             <h2 className="text-[20px] font-bold">Rechazar expediente</h2>
-            <p className="mt-1 text-g600">El motivo quedará guardado para el Tutor.</p>
+            <p className="mt-1 text-g600">
+              El motivo quedará guardado para el Tutor. Esta acción conservará el expediente para mantener el historial.
+            </p>
             <label htmlFor="reject-reason" className="mt-4 block text-[12px] font-semibold text-g700">Motivo obligatorio</label>
             <textarea
               id="reject-reason"
@@ -893,8 +909,9 @@ function VerificationSection() {
               <Button variant="text" disabled={saving} onClick={() => setRejecting(false)}>Cancelar</Button>
               <Button
                 variant="destructive"
-                disabled={saving}
+                disabled={saving || rejectionCountdown > 0}
                 onClick={() => {
+                  if (rejectionCountdown > 0) return
                   if (!reason.trim()) {
                     setReasonError(true)
                     return
@@ -902,7 +919,11 @@ function VerificationSection() {
                   void saveDecision('rejected', reason)
                 }}
               >
-                {saving ? 'Guardando…' : 'Rechazar y guardar motivo'}
+                {saving
+                  ? 'Guardando…'
+                  : rejectionCountdown > 0
+                    ? `Confirmar disponible en ${rejectionCountdown} s`
+                    : 'Confirmar rechazo'}
               </Button>
             </div>
           </div>

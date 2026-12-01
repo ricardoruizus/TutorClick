@@ -483,7 +483,7 @@ export function AppRouter() {
             onEnsureThread={handleEnsureThread}
           />
         ) : (
-          <div className="flex h-full w-full flex-col overflow-hidden bg-white">
+          <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-white">
             {entryView.screen === 'welcome' && (
               <Welcome
                 embedded

@@ -421,7 +421,7 @@ export function TutorApp({
   }
 
   return (
-    <div key={`${current}-${navStep}`} className={`h-full w-full ${direction === 'forward' ? 'anim-forward' : 'anim-back'}`}>
+    <div key={`${current}-${navStep}`} className={`min-h-0 w-full flex-1 ${direction === 'forward' ? 'anim-forward' : 'anim-back'}`}>
         {pendingPhotoFeedback && (
           <div
             role={pendingPhotoFeedback.isError ? 'alert' : 'status'}

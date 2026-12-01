@@ -539,7 +539,7 @@ export function StudentApp({
       : null
 
   return (
-    <div key={`${current}-${navStep}`} className={`h-full w-full ${direction === 'forward' ? 'anim-forward' : 'anim-back'}`}>
+    <div key={`${current}-${navStep}`} className={`min-h-0 w-full flex-1 ${direction === 'forward' ? 'anim-forward' : 'anim-back'}`}>
         {current === 'welcome' && <Welcome embedded onLogin={() => push('login')} onRegister={() => push('register-role')} />}
         {current === 'login' && (
           <Login

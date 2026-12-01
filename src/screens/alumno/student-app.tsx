@@ -69,6 +69,7 @@ function toProfile(t: TutorData): Profile {
   const both = t.modes.length === 2
   return {
     id: t.id,
+    isDemo: t.isDemo,
     name: t.name,
     first: t.first,
     photo: t.photo,
@@ -600,6 +601,7 @@ export function StudentApp({
             embedded
             tutors={publishedTutors.map((item) => ({
               id: item.id,
+              isDemo: item.isDemo,
               name: item.name,
               subjects: item.subjects,
               rate: item.rate,

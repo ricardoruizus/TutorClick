@@ -68,6 +68,18 @@ Los perfiles públicos del Tutor consultan la disponibilidad real de los próxim
 
 El diseño ya es responsive: en celular la app ocupa toda la pantalla como antes, y en tablet y computadora usa todo el ancho disponible hasta un máximo centrado, sin el marco de teléfono de 390 px. La búsqueda de tutores se muestra en una cuadrícula (1 columna en celular, 2 en tablet, 3 en computadora), la lista de mensajes se adapta a dos columnas en computadora y los formularios no se estiran a lo ancho. La navegación inferior sigue igual en celular.
 
+### Tutores de ejemplo reservables
+
+La migración `supabase/migrations/20261206090000_mark_demo_tutors.sql` agrega `profiles.is_demo` y lo incluye en el catálogo público de tutores. Aplícala después de las migraciones existentes que crean y actualizan `list_published_tutors`.
+
+No insertes tutores directamente en `auth.users`: las reservas requieren usuarios reales de Supabase Auth. El script `scripts/seed-demo-tutors.mjs` crea de forma idempotente 20 cuentas de tutor mediante Auth Admin, completa sus perfiles, marca sus datos como ejemplos y agrega disponibilidad recurrente reservable. Ejecuta la carga solo en un proyecto de desarrollo o staging:
+
+1. Añade a `.env.local` la clave `SUPABASE_SERVICE_ROLE_KEY` y configura `DEMO_TUTORS_PASSWORD` con una contraseña temporal de al menos 16 caracteres. No uses ni publiques la clave de servicio en Vercel o en variables `VITE_*`.
+2. Deja `CONFIRM_DEMO_TUTOR_SEED=YES` para confirmar que crearás 20 cuentas.
+3. Después de aplicar la migración, ejecuta `pnpm seed:demo-tutors`.
+
+Las cuentas utilizan correos reservados `demo.tutor01@tutorclick.example` a `demo.tutor20@tutorclick.example`, comparten la contraseña temporal configurada y quedan marcadas en búsqueda y perfil como “Perfil de ejemplo · reservable”. No tienen fotos, reseñas ni documentos reales. El script las marca como verificadas únicamente para que aparezcan en el catálogo y puedan probarse reservas; no representan tutores ni credenciales verificados en la vida real. No ejecutes la carga en producción.
+
 El cliente Supabase está en `src/services/supabase.ts`. La URL y la clave pública se leen de `.env.local`, que no debe subirse al repositorio. La clave `service_role` no debe exponerse al navegador.
 
 El inicio y cierre de sesión, registro de alumnos/tutores, recuperación de contraseña y MFA TOTP para administradores usan Supabase Auth. Para desarrollo, configura en Supabase Auth la URL del sitio y agrega a las URL de redirección permitidas `http://localhost:8443/**` (el puerto por defecto de Vite en este proyecto); en producción agrega también el dominio desplegado y sus rutas de retorno. La recuperación envía un enlace por correo y permite guardar la nueva contraseña al volver a la app. Si está habilitada la confirmación de correo, la cuenta del Tutor y sus documentos privados quedan registrados durante el alta, y el Tutor debe seguir el enlace para activar su cuenta.
@@ -86,7 +98,7 @@ La autenticación ya es real. Con las migraciones de perfiles y avatares, se gua
 
 ## Datos de la aplicación
 
-Se retiraron los usuarios, mensajes, pagos, notificaciones y movimientos de ejemplo de las pantallas de Alumno, Tutor y Admin. La búsqueda consulta los perfiles verificados desde Supabase y muestra estado vacío si todavía no hay perfiles que cumplan los requisitos de publicación. La disponibilidad y las solicitudes de reserva se guardan en Supabase; no se cobra ni se confirma una solicitud hasta que el Tutor la responda. Los ceros del panel Admin indican que todavía no hay datos integrados, no actividad real. Los perfiles de muestra que permanecen en la galería y el sistema de diseño son únicamente material visual y no se ofrecen en la búsqueda de tutores.
+Se retiraron los usuarios, mensajes, pagos, notificaciones y movimientos ficticios de las pantallas de Alumno, Tutor y Admin. La búsqueda consulta los perfiles verificados desde Supabase y muestra estado vacío si todavía no hay perfiles que cumplan los requisitos de publicación, salvo que se carguen tutores de ejemplo en un entorno de desarrollo o staging siguiendo la sección anterior. La disponibilidad y las solicitudes de reserva se guardan en Supabase; no se cobra ni se confirma una solicitud hasta que el Tutor la responda. Los ceros del panel Admin indican que todavía no hay datos integrados, no actividad real. Los perfiles de muestra que permanecen en la galería y el sistema de diseño son únicamente material visual.
 
 ## Pantallas por rol y ruta
 

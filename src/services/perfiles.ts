@@ -70,6 +70,7 @@ export interface TutorProfileUpdate {
 
 interface PublishedTutorRow {
   user_id: string
+  is_demo: boolean
   full_name: string
   avatar_path: string | null
   biography: string
@@ -433,6 +434,7 @@ export async function listPublishedTutors(): Promise<TutorData[]> {
 
     return {
       id: row.user_id,
+      isDemo: row.is_demo,
       name: row.full_name,
       first: row.full_name.trim().split(/\s+/)[0] ?? row.full_name,
       photo: row.avatar_path

@@ -100,6 +100,11 @@ function TutorResult({
         </div>
       </div>
       {t.verified && <div className="mt-2"><StatusChip status="Verificado" /></div>}
+      {t.isDemo && (
+        <p className="mt-2 w-fit rounded-full bg-warn-bg px-3 py-1 text-[12px] font-semibold text-warn">
+          Perfil de ejemplo · reservable
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-g200 pt-3">
         <p className="text-[16px] font-bold">{money(t.rate)}<span className="font-normal text-g600">/h</span></p>
         <div className="flex flex-col items-end text-g700">

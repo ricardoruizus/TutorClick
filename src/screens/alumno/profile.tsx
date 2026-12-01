@@ -154,6 +154,11 @@ export function TutorProfile({
                   className="-mr-2 -mt-2 grid size-11 shrink-0 place-items-center rounded-full hover:bg-g100"><Heart size={24} className={fav ? 'fill-ink' : ''} aria-hidden /></button>
               </div>
               <div className="mb-1.5">{p.verified ? <StatusChip status="Verificado" /> : <StatusChip status="En revisión" />}</div>
+              {p.isDemo && (
+                <p className="mb-1.5 w-fit rounded-full bg-warn-bg px-3 py-1 text-[12px] font-semibold text-warn">
+                  Perfil de ejemplo · reservable
+                </p>
+              )}
               {p.reviewCount > 0
                 ? <p className="flex items-center gap-1 font-semibold"><Star size={16} className="fill-ink" aria-hidden />{p.rating.toFixed(1)}<span className="font-normal text-g600">({p.reviewCount} reseñas)</span></p>
                 : <p className="flex items-center gap-1.5 font-semibold"><Sparkles size={16} aria-hidden />Nuevo en TutorClick</p>}

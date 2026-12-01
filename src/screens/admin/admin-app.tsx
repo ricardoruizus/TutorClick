@@ -113,8 +113,8 @@ export function AdminLogin({
   const [codeError, setCodeError] = useState<string | null>(null)
 
   return (
-    <div className="grid min-h-dvh w-full place-items-center bg-g100 p-6">
-      <main className="w-full max-w-md rounded-card border border-g200 bg-white p-8 shadow-sm">
+    <div className="grid min-h-dvh w-full place-items-center bg-g100 p-4 sm:p-6">
+      <main className="w-full max-w-md rounded-card border border-g200 bg-white p-5 shadow-sm sm:p-8">
         {step === 'credentials' && onBack && (
           <button
             type="button"
@@ -318,16 +318,16 @@ function AdminHome({ onNavigate }: { onNavigate: (section: AdminSection) => void
         <h1 className="text-[28px] font-bold">Inicio</h1>
         <p className="text-g600">{today} · Mérida</p>
       </div>
-      <section className="grid grid-cols-5 gap-3">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <KpiCard label="Usuarios activos" value="0" detail="Sin datos disponibles" icon={Users} />
         <KpiCard label="Clases hoy" value="0" detail="Sin datos disponibles" icon={CalendarIcon} />
         <KpiCard label="Ingresos MXN" value="$0.00" detail="Sin operaciones registradas" icon={CircleDollarSign} />
         <KpiCard label="Comisiones" value="$0.00" detail="Sin operaciones registradas" icon={CreditCard} />
         <KpiCard label="Disputas abiertas" value="0" detail="Sin disputas registradas" icon={AlertTriangle} />
       </section>
-      <div className="grid grid-cols-[1.7fr_1fr] gap-4">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.7fr_1fr]">
         <section className="rounded-card border border-g200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div><h2 className="text-[18px] font-bold">Ingresos de los últimos 30 días</h2><p className="text-[12px] text-g600">Cobros procesados en MXN</p></div>
             <p className="text-[22px] font-bold">$0.00 MXN</p>
           </div>
@@ -428,7 +428,7 @@ function UsersSection({ sessions }: { sessions: ClassSession[] }) {
       <div><h1 className="text-[28px] font-bold">Usuarios</h1><p className="text-g600">Gestiona cuentas de Alumnos y Tutores.</p></div>
       {actionError && <p role="alert" className="mt-3 rounded-btn border border-err bg-err-bg p-3 font-semibold text-err">{actionError}</p>}
       <section className="mt-5 rounded-card border border-g200 bg-white shadow-sm">
-        <div className="grid grid-cols-[1fr_180px_180px] gap-3 border-b border-g200 p-4">
+        <div className="grid grid-cols-1 gap-3 border-b border-g200 p-3 sm:grid-cols-[minmax(0,1fr)_180px_180px] sm:p-4">
           <div className="relative"><Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-g500" aria-hidden /><input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1) }} placeholder="Buscar nombre, correo o ID" className="min-h-11 w-full rounded-btn border border-g500 pl-10 pr-3 outline-none focus:border-ink" /></div>
           <select value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1) }} className="min-h-11 rounded-btn border border-g500 bg-white px-3"><option>Todos</option><option>Alumno</option><option>Tutor</option></select>
           <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }} className="min-h-11 rounded-btn border border-g500 bg-white px-3"><option>Todos</option><option>Activo</option><option>Suspendido</option></select>
@@ -448,7 +448,7 @@ function UsersSection({ sessions }: { sessions: ClassSession[] }) {
           className="p-4"
         >
         <div className="overflow-x-auto">
-          <table className="w-full text-left">
+          <table className="w-full min-w-[760px] text-left">
             <thead className="bg-g100 text-[12px] text-g600"><tr><th className="p-3">Usuario</th><th className="p-3">Rol</th><th className="p-3">Estado</th><th className="p-3">Registro</th><th className="p-3">Clases</th><th className="p-3">Acciones</th></tr></thead>
             <tbody className="divide-y divide-g200">
               {pageItems.map((user) => (
@@ -463,11 +463,11 @@ function UsersSection({ sessions }: { sessions: ClassSession[] }) {
         </div>
         </ListState>
         }
-        <div className="flex items-center justify-between border-t border-g200 p-4"><p className="text-[12px] text-g600">Mostrando {pageItems.length} de {filtered.length} usuarios</p><div className="flex items-center gap-2"><button disabled={page === 1} onClick={() => setPage((value) => value - 1)} className="grid size-11 place-items-center rounded-btn border border-g300 disabled:text-g300"><ChevronLeft size={18} aria-hidden /></button><span className="font-semibold">Página {page}</span><button disabled={page * 4 >= filtered.length} onClick={() => setPage((value) => value + 1)} className="grid size-11 place-items-center rounded-btn border border-g300 disabled:text-g300"><ChevronRight size={18} aria-hidden /></button></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-g200 p-3 sm:p-4"><p className="text-[12px] text-g600">Mostrando {pageItems.length} de {filtered.length} usuarios</p><div className="flex items-center gap-2"><button disabled={page === 1} onClick={() => setPage((value) => value - 1)} className="grid size-11 place-items-center rounded-btn border border-g300 disabled:text-g300"><ChevronLeft size={18} aria-hidden /></button><span className="font-semibold">Página {page}</span><button disabled={page * 4 >= filtered.length} onClick={() => setPage((value) => value + 1)} className="grid size-11 place-items-center rounded-btn border border-g300 disabled:text-g300"><ChevronRight size={18} aria-hidden /></button></div></div>
       </section>
 
       {selected && (
-        <div className="absolute inset-y-0 right-0 z-20 w-[440px] overflow-y-auto border-l border-g200 bg-white p-5 shadow-xl">
+        <div className="fixed inset-0 z-30 w-full overflow-y-auto bg-white p-4 shadow-xl sm:p-5 md:absolute md:inset-y-0 md:right-0 md:inset-x-auto md:w-[440px] md:border-l md:border-g200">
           <div className="flex items-center justify-between"><h2 className="text-[20px] font-bold">Detalle del usuario</h2><button onClick={() => setSelectedId(null)} className="grid size-11 place-items-center rounded-full hover:bg-g100" aria-label="Cerrar detalle"><X size={20} /></button></div>
           <section className="mt-4 rounded-card bg-g100 p-4">
             <div className="flex items-center gap-3">
@@ -484,7 +484,7 @@ function UsersSection({ sessions }: { sessions: ClassSession[] }) {
               )}
               <div><h3 className="text-[18px] font-bold">{selected.name}</h3><p className="text-g600">{selected.id} · {selected.role}</p></div>
             </div>
-            <dl className="mt-4 grid grid-cols-2 gap-3 text-[13px]">
+            <dl className="mt-4 grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-2">
               <div><dt className="text-g600">Correo</dt><dd className="font-semibold">{selected.email}</dd></div>
               <div><dt className="text-g600">Estado</dt><dd><UserStatus status={selected.status} /></dd></div>
               <div><dt className="text-g600">Registro</dt><dd className="font-semibold">{selected.joined}</dd></div>
@@ -513,13 +513,13 @@ function UsersSection({ sessions }: { sessions: ClassSession[] }) {
           <section className="mt-5">
             <h3 className="mb-2 text-[16px] font-bold">Perfil público</h3>
             {selected.role === 'Alumno' ? (
-              <dl className="grid grid-cols-2 gap-3 rounded-card border border-g200 bg-white p-4 text-[13px]">
+              <dl className="grid grid-cols-1 gap-3 rounded-card border border-g200 bg-white p-4 text-[13px] sm:grid-cols-2">
                 <div><dt className="text-g600">Carrera</dt><dd className="font-semibold">{selected.career || 'Sin información'}</dd></div>
                 <div><dt className="text-g600">Modalidad preferida</dt><dd className="font-semibold">{selected.preferredMode || 'Sin información'}</dd></div>
                 <div className="col-span-2"><dt className="text-g600">Zona de servicio</dt><dd className="font-semibold">{selected.studentServiceZone || 'Sin información'}</dd></div>
               </dl>
             ) : (
-              <dl className="grid grid-cols-2 gap-3 rounded-card border border-g200 bg-white p-4 text-[13px]">
+              <dl className="grid grid-cols-1 gap-3 rounded-card border border-g200 bg-white p-4 text-[13px] sm:grid-cols-2">
                 <div className="col-span-2"><dt className="text-g600">Biografía</dt><dd className="whitespace-pre-wrap font-semibold">{selected.biography || 'Sin información'}</dd></div>
                 <div className="col-span-2"><dt className="text-g600">Materias</dt><dd className="font-semibold">{selected.subjects.length > 0 ? selected.subjects.join(', ') : 'Sin información'}</dd></div>
                 <div><dt className="text-g600">Nivel educativo</dt><dd className="font-semibold">{selected.educationLevel || 'Sin información'}</dd></div>
@@ -729,10 +729,10 @@ function VerificationSection() {
     : 'Sin materias registradas'
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-full flex-col md:h-full">
       {header}
-      <div className="mt-5 grid min-h-0 flex-1 grid-cols-[340px_1fr] overflow-hidden rounded-card border border-g200 bg-white shadow-sm">
-        <aside className="overflow-y-auto border-r border-g200 bg-g50 p-3">
+      <div className="mt-5 grid grid-cols-1 overflow-visible rounded-card border border-g200 bg-white shadow-sm md:min-h-0 md:flex-1 md:grid-cols-[280px_minmax(0,1fr)] md:overflow-hidden xl:grid-cols-[340px_minmax(0,1fr)]">
+        <aside className="max-h-64 overflow-y-auto border-b border-g200 bg-g50 p-3 md:max-h-full md:border-b-0 md:border-r">
           <p className="mb-2 px-2 text-[12px] font-semibold text-g600">
             {records.filter((item) => item.verificationStatus === 'pending' || item.verificationStatus === 'in_review').length} expedientes pendientes
           </p>
@@ -776,8 +776,8 @@ function VerificationSection() {
             })}
           </div>
         </aside>
-        <main className="grid min-h-0 grid-cols-[1fr_360px]">
-          <section className="overflow-y-auto p-5">
+        <main className="grid min-h-0 grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
+          <section className="min-w-0 overflow-y-auto p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-[20px] font-bold">Expediente de {selected.tutorName}</h2>
@@ -791,7 +791,7 @@ function VerificationSection() {
               </p>
             )}
             {actionError && <p role="alert" className="mt-3 rounded-btn border border-err bg-err-bg p-3 font-semibold text-err">{actionError}</p>}
-            <div className="mt-5 grid grid-cols-2 gap-3">
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {([
                 ['title', 'Título profesional'],
                 ['license', 'Cédula profesional'],
@@ -846,7 +846,7 @@ function VerificationSection() {
                   </p>
                 </div>
               </div>
-              <dl className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
+              <dl className="mt-3 grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-2">
                 <div><dt className="text-g600">Nombre</dt><dd className="font-semibold">{selected.tutorName}</dd></div>
                 <div><dt className="text-g600">Nivel educativo</dt><dd className="font-semibold">{selected.educationLevel || 'Sin información'}</dd></div>
                 <div><dt className="text-g600">Materias</dt><dd className="font-semibold">{subjectLabel}</dd></div>
@@ -859,7 +859,7 @@ function VerificationSection() {
               )}
             </section>
           </section>
-          <aside className="overflow-y-auto border-l border-g200 bg-g50 p-5">
+          <aside className="overflow-y-auto border-t border-g200 bg-g50 p-4 sm:p-5 md:border-l md:border-t-0">
             <h2 className="text-[18px] font-bold">Checklist</h2>
             <p className="mt-1 text-[12px] text-g600">Abre los documentos privados y confirma cada punto.</p>
             <div className="mt-4 flex flex-col gap-2">
@@ -965,17 +965,17 @@ function ModerationSection() {
 
   return (
     <div>
-      <div className="flex items-end justify-between">
+      <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
         <div><h1 className="text-[28px] font-bold">Moderación</h1><p className="text-g600">Revisa evidencia y aplica cada acción de forma independiente.</p></div>
         {notice && <p role="status" className="rounded-btn bg-ok-bg px-4 py-3 font-semibold text-ok"><CheckCircle2 size={17} className="mr-2 inline" aria-hidden />{notice}</p>}
       </div>
-      <div className="mt-5 flex gap-2 border-b border-g300" role="tablist">
-        <button role="tab" aria-selected={tab === 'profiles'} onClick={() => setTab('profiles')} className={cx('min-h-12 border-b-2 px-5 font-semibold', tab === 'profiles' ? 'border-ink text-ink' : 'border-transparent text-g600')}>Perfiles reportados <span className="ml-1 rounded-full bg-err-bg px-2 py-1 text-[12px] text-err">{profiles.length}</span></button>
-        <button role="tab" aria-selected={tab === 'reviews'} onClick={() => setTab('reviews')} className={cx('min-h-12 border-b-2 px-5 font-semibold', tab === 'reviews' ? 'border-ink text-ink' : 'border-transparent text-g600')}>Reseñas <span className="ml-1 rounded-full bg-warn-bg px-2 py-1 text-[12px] text-warn">{reviews.length}</span></button>
+      <div className="mt-5 flex gap-2 overflow-x-auto border-b border-g300" role="tablist">
+        <button role="tab" aria-selected={tab === 'profiles'} onClick={() => setTab('profiles')} className={cx('min-h-12 shrink-0 border-b-2 px-3 font-semibold sm:px-5', tab === 'profiles' ? 'border-ink text-ink' : 'border-transparent text-g600')}>Perfiles reportados <span className="ml-1 rounded-full bg-err-bg px-2 py-1 text-[12px] text-err">{profiles.length}</span></button>
+        <button role="tab" aria-selected={tab === 'reviews'} onClick={() => setTab('reviews')} className={cx('min-h-12 shrink-0 border-b-2 px-3 font-semibold sm:px-5', tab === 'reviews' ? 'border-ink text-ink' : 'border-transparent text-g600')}>Reseñas <span className="ml-1 rounded-full bg-warn-bg px-2 py-1 text-[12px] text-warn">{reviews.length}</span></button>
       </div>
 
       {tab === 'profiles' ? (
-        profiles.length > 0 ? <div className="mt-4 grid grid-cols-2 gap-4">
+        profiles.length > 0 ? <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
           {profiles.map((profile) => (
             <article key={profile.id} className="rounded-card border border-g200 bg-white p-5 shadow-sm">
               <div className="flex items-start justify-between"><div><p className="text-[12px] font-semibold text-g600">{profile.id}</p><h2 className="text-[18px] font-bold">{profile.name}</h2></div><span className="rounded-full bg-err-bg px-3 py-1 font-bold text-err">{profile.reports} reportes</span></div>
@@ -988,7 +988,7 @@ function ModerationSection() {
       ) : (
         <div className="mt-4">
           <div className="mb-4 flex items-start gap-3 rounded-card border border-info bg-info-bg p-4 text-info"><ShieldCheck size={22} className="shrink-0" aria-hidden /><div><p className="font-bold">Regla de moderación</p><p>Las críticas honestas no se ocultan; solo reseñas con insultos, datos personales o spam.</p></div></div>
-          {reviews.length > 0 ? <div className="grid grid-cols-2 gap-4">
+          {reviews.length > 0 ? <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             {reviews.map((review) => (
               <article key={review.id} className="rounded-card border border-g200 bg-white p-5 shadow-sm">
                 <div className="flex justify-between"><div><p className="font-bold">{review.author} sobre {review.tutor}</p><p className="text-[12px] text-g600">{review.id}</p></div><span className="font-semibold text-err">{review.reports} {review.reports === 1 ? 'reporte' : 'reportes'}</span></div>
@@ -1012,13 +1012,13 @@ function PaymentsSection() {
   return (
     <div>
       <div><h1 className="text-[28px] font-bold">Pagos y disputas</h1><p className="text-g600">Los datos aparecerán cuando los pagos estén conectados.</p></div>
-      <section className="mt-5 grid grid-cols-4 gap-3">
+      <section className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard label="Volumen hoy" value="$0.00" detail="Sin operaciones registradas" icon={CircleDollarSign} />
         <KpiCard label="Fondos retenidos" value="$0.00" detail="Sin operaciones registradas" icon={Lock} />
         <KpiCard label="Disputas abiertas" value="0" detail="Sin disputas registradas" icon={AlertTriangle} />
         <KpiCard label="Reembolsos" value="$0.00" detail="Sin reembolsos registrados" icon={RotateCcw} />
       </section>
-      <div className="mt-4 grid grid-cols-[1.15fr_1fr] gap-4">
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[1.15fr_1fr]">
         <ListState count={payments.length} emptyTitle="Sin pagos registrados" emptyDescription="Los pagos y disputas aparecerán aquí cuando se conecte la pasarela de pago." loadingLabel="Cargando pagos y disputas">
           <div />
         </ListState>
@@ -1085,9 +1085,12 @@ export function AdminApp({
   const [section, setSection] = useState<AdminSection>('home')
   const [globalQuery, setGlobalQuery] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const sectionLabel = SIDEBAR_ITEMS.find(([key]) => key === section)?.[1] ?? 'Admin'
   const handleAdminLogout = async () => {
     setUserMenuOpen(false)
+    setMobileNavOpen(false)
     setSection('home')
     try {
       await logout()
@@ -1110,37 +1113,41 @@ export function AdminApp({
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-white">
-      <aside className={cx('flex shrink-0 flex-col bg-ink text-white transition-all', sidebarOpen ? 'w-64' : 'w-20')}>
-        <div className="flex h-16 items-center gap-3 border-b border-g700 px-4"><span className="grid size-10 shrink-0 place-items-center rounded-btn bg-white text-ink"><ShieldCheck size={21} aria-hidden /></span>{sidebarOpen && <div><p className="font-bold">TutorClick</p><p className="text-[12px] text-g300">Panel Admin</p></div>}</div>
+      {mobileNavOpen && <button type="button" onClick={() => setMobileNavOpen(false)} aria-label="Cerrar navegación" className="fixed inset-0 z-40 bg-black/50 md:hidden" />}
+      <aside className={cx('fixed inset-y-0 left-0 z-50 flex w-72 shrink-0 flex-col bg-ink text-white shadow-xl transition-transform md:static md:z-auto md:shadow-none md:transition-[width]', sidebarOpen ? 'md:w-64' : 'md:w-20', mobileNavOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0')}>
+        <div className="flex h-16 items-center gap-3 border-b border-g700 px-4"><span className="grid size-10 shrink-0 place-items-center rounded-btn bg-white text-ink"><ShieldCheck size={21} aria-hidden /></span><div className={cx('flex-1', !sidebarOpen && 'md:hidden')}><p className="font-bold">TutorClick</p><p className="text-[12px] text-g300">Panel Admin</p></div><button type="button" onClick={() => setMobileNavOpen(false)} aria-label="Cerrar menú" className="grid size-11 place-items-center rounded-full hover:bg-g700 md:hidden"><X size={20} aria-hidden /></button></div>
         <nav aria-label="Secciones de Admin" className="flex flex-1 flex-col gap-1 p-3">
           {SIDEBAR_ITEMS.map(([key, label, Icon]) => (
-            <button key={key} type="button" onClick={() => setSection(key)} aria-current={section === key ? 'page' : undefined} className={cx('flex min-h-12 items-center gap-3 rounded-btn px-3 text-left font-semibold', section === key ? 'bg-white text-ink' : 'text-g200 hover:bg-g700')}>
-              <Icon size={20} className="shrink-0" aria-hidden />{sidebarOpen && label}
+            <button key={key} type="button" onClick={() => { setSection(key); setMobileNavOpen(false) }} aria-current={section === key ? 'page' : undefined} className={cx('flex min-h-12 items-center gap-3 rounded-btn px-3 text-left font-semibold', section === key ? 'bg-white text-ink' : 'text-g200 hover:bg-g700')}>
+              <Icon size={20} className="shrink-0" aria-hidden /><span className={cx('truncate', !sidebarOpen && 'md:hidden')}>{label}</span>
             </button>
           ))}
         </nav>
-        <button type="button" onClick={handleAdminLogout} className="m-3 flex min-h-12 items-center gap-3 rounded-btn px-3 font-semibold text-g200 hover:bg-g700"><Lock size={20} aria-hidden />{sidebarOpen && 'Cerrar sesión'}</button>
+        <button type="button" onClick={handleAdminLogout} className="m-3 flex min-h-12 items-center gap-3 rounded-btn px-3 font-semibold text-g200 hover:bg-g700"><Lock size={20} aria-hidden /><span className={cx(!sidebarOpen && 'md:hidden')}>Cerrar sesión</span></button>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 shrink-0 items-center gap-4 border-b border-g200 bg-white px-5">
-          <button type="button" onClick={() => setSidebarOpen((value) => !value)} aria-label="Alternar sidebar" className="grid size-11 place-items-center rounded-full hover:bg-g100"><Menu size={22} aria-hidden /></button>
-          <div className="relative max-w-xl flex-1"><Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-g500" aria-hidden /><input value={globalQuery} onChange={(e) => setGlobalQuery(e.target.value)} placeholder="Buscar usuarios, reservas, pagos o disputas" aria-label="Búsqueda global" className="min-h-11 w-full rounded-btn border border-g500 bg-g50 pl-10 pr-4 outline-none focus:border-ink" /></div>
-          <span className="inline-flex min-h-8 items-center gap-1 rounded-full bg-g100 px-3 text-[12px] font-semibold"><Clock size={14} aria-hidden /> Mérida (UTC-6)</span>
+        <header className="flex min-h-16 shrink-0 items-center gap-2 border-b border-g200 bg-white px-3 sm:gap-4 sm:px-5">
+          <button type="button" onClick={() => setMobileNavOpen(true)} aria-label="Abrir navegación" className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-g100 md:hidden"><Menu size={22} aria-hidden /></button>
+          <button type="button" onClick={() => setSidebarOpen((value) => !value)} aria-label="Alternar sidebar" className="hidden size-11 shrink-0 place-items-center rounded-full hover:bg-g100 md:grid"><Menu size={22} aria-hidden /></button>
+          <span className="min-w-0 flex-1 truncate font-bold md:hidden">{sectionLabel}</span>
+          <div className="relative hidden max-w-xl flex-1 sm:block"><Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-g500" aria-hidden /><input value={globalQuery} onChange={(e) => setGlobalQuery(e.target.value)} placeholder="Buscar usuarios, reservas, pagos o disputas" aria-label="Búsqueda global" className="min-h-11 w-full rounded-btn border border-g500 bg-g50 pl-10 pr-4 outline-none focus:border-ink" /></div>
+          <span className="hidden min-h-8 items-center gap-1 rounded-full bg-g100 px-3 text-[12px] font-semibold xl:inline-flex"><Clock size={14} aria-hidden /> Mérida (UTC-6)</span>
           <button type="button" className="grid size-11 place-items-center rounded-full hover:bg-g100" aria-label="Notificaciones"><Bell size={21} aria-hidden /></button>
           <div className="relative">
             <button
               type="button"
               aria-haspopup="menu"
               aria-expanded={userMenuOpen}
+              aria-label={`Cuenta de ${adminName}`}
               onClick={() => setUserMenuOpen((open) => !open)}
-              className="flex min-h-11 items-center gap-2.5 rounded-btn border border-g200 bg-white px-3 py-1.5 text-left hover:border-ink hover:bg-g50"
+              className="flex min-h-11 shrink-0 items-center gap-2 rounded-btn border border-g200 bg-white px-2 py-1.5 text-left hover:border-ink hover:bg-g50 sm:gap-2.5 sm:px-3"
             >
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-ink text-[13px] font-bold text-white" aria-hidden>{adminInitials}</span>
-              <span>
+              <span className="hidden sm:block">
                 <span className="block text-[14px] font-semibold leading-tight text-ink">{adminName}</span>
                 <span className="block text-[12px] leading-tight text-g600">Administrador</span>
               </span>
-              <ChevronDown size={16} className="shrink-0 text-g600" aria-hidden />
+              <ChevronDown size={16} className="hidden shrink-0 text-g600 sm:block" aria-hidden />
             </button>
             {userMenuOpen && (
               <div
@@ -1161,7 +1168,7 @@ export function AdminApp({
             )}
           </div>
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto bg-g50 p-6">
+        <main className="min-h-0 flex-1 overflow-y-auto bg-g50 p-3 sm:p-6">
           {globalQuery && <div role="status" className="mb-4 flex items-center justify-between rounded-btn border border-info bg-info-bg p-3 text-info"><span className="flex items-center gap-2 font-semibold"><Search size={17} aria-hidden /> Búsqueda global: “{globalQuery}”</span><button type="button" onClick={() => setGlobalQuery('')} className="grid size-9 place-items-center" aria-label="Limpiar búsqueda"><X size={17} /></button></div>}
           {section === 'home' && <AdminHome onNavigate={setSection} />}
           {section === 'users' && <UsersSection sessions={sessions} />}

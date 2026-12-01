@@ -46,6 +46,7 @@ export interface QuickSlot {
 
 export interface Tutor {
   id: string
+  isDemo?: boolean
   name: string
   first: string
   photo: string
@@ -70,6 +71,7 @@ export type TutorData = Tutor
 
 export interface SearchTutorSummary {
   id: string
+  isDemo?: boolean
   name: string
   subjects: string[]
   rate: number
@@ -84,6 +86,7 @@ export interface SearchTutorSummary {
 
 export interface ProfileViewData {
   id: string
+  isDemo?: boolean
   name: string
   first: string
   photo: string

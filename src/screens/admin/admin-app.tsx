@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import {
   AlertTriangle,
   BadgeCheck,
   BarChart3,
-  Bell,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -12,8 +12,6 @@ import {
   CircleDollarSign,
   Clock,
   CreditCard,
-  Eye,
-  EyeOff,
   FileCheck2,
   FileText,
   Gavel,
@@ -35,20 +33,19 @@ import {
   XCircle,
 } from 'lucide-react'
 import { Button, StatusChip, Toast } from '../../components/ui/ds'
+import { NotificationBell, ThemeToggle } from '../../components/ui/app-shell'
 import type { ChipKey } from '../../components/ui/ds'
 import { AuthFeedbackAlert, DemoCredentialsBlock } from '../alumno/auth'
 import { ListState } from '../../components/ui/list-state'
 import {
-  INITIAL_ADMIN_PAYMENTS,
   INITIAL_REPORTED_PROFILES,
   INITIAL_REPORTED_REVIEWS,
   formatMoney,
 } from '../../data/mock'
 import type {
-  AdminPaymentRow,
   AdminUserRecord as AdminUser,
   ClassSession,
-  PaymentStatus,
+  Pago,
 } from '../../types'
 import {
   createTutorCredentialUrl,
@@ -60,12 +57,15 @@ import {
 import {
   loginWithPassword,
   logout,
+  updatePassword,
   useAuthSession,
   verifyAdminTwoFactor,
   type AuthRole,
   type LoginAttemptResult,
 } from '../../services/auth'
 import { listAdminUsers, setAdminUserSuspension } from '../../services/usuarios'
+import { listAdminPayments } from '../../services/pagos'
+import { getSupabaseClient } from '../../services/supabase'
 
 const cx = (...values: (string | false | undefined)[]) => values.filter(Boolean).join(' ')
 
@@ -104,7 +104,6 @@ export function AdminLogin({
   const [step, setStep] = useState<'credentials' | 'code' | 'enroll'>('credentials')
   const [email, setEmail] = useState(initialEmail)
   const [password, setPassword] = useState(initialPassword)
-  const [showPassword, setShowPassword] = useState(false)
   const [code, setCode] = useState('')
   const [qrCode, setQrCode] = useState('')
   const [secret, setSecret] = useState('')
@@ -177,28 +176,17 @@ export function AdminLogin({
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="admin-password" className="text-[12px] font-semibold text-g700">Contraseña</label>
-              <div className="relative">
-                <input
-                  id="admin-password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value)
-                    setAttemptError(null)
-                  }}
-                  autoComplete="current-password"
-                  className="min-h-12 w-full rounded-btn border border-g500 pl-4 pr-24 outline-none focus:border-ink"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-pressed={showPassword}
-                  className="absolute right-1 top-1/2 flex min-h-11 -translate-y-1/2 items-center gap-1.5 rounded-btn px-3 text-[14px] font-semibold hover:bg-g100"
-                >
-                  {showPassword ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
-                  {showPassword ? 'Ocultar' : 'Mostrar'}
-                </button>
-              </div>
+              <input
+                id="admin-password"
+                type="password"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value)
+                  setAttemptError(null)
+                }}
+                autoComplete="current-password"
+                className="min-h-12 w-full rounded-btn border border-g500 px-4 outline-none focus:border-ink"
+              />
             </div>
             {attemptError && (
               <AuthFeedbackAlert
@@ -307,41 +295,180 @@ function KpiCard({ label, value, detail, icon: Icon, tone = 'neutral' }: { label
   )
 }
 
+const MERIDA_TIME_ZONE = 'America/Merida'
+
+function meridaDayKey(date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: MERIDA_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+}
+
+function formatBookingDate(iso: string): string {
+  return new Intl.DateTimeFormat('es-MX', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: MERIDA_TIME_ZONE,
+  }).format(new Date(iso))
+}
+
+const BOOKING_STATUS_LABELS: Record<string, string> = {
+  pending_confirmation: 'Pendiente de confirmación',
+  confirmed: 'Confirmada',
+  rejected: 'Rechazada',
+  cancelled: 'Cancelada',
+  reschedule_pending: 'Reprogramación pendiente',
+  completed: 'Completada',
+}
+
+interface AdminOverview {
+  users: AdminUser[]
+  payments: Pago[]
+  credentialReviews: TutorCredentialReviewRecord[]
+  loading: boolean
+  loadError: string | null
+  refresh: () => void
+}
+
+/** Carga en paralelo los datos reales del panel: cuentas, pagos y expedientes. */
+function useAdminOverview(): AdminOverview {
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [payments, setPayments] = useState<Pago[]>([])
+  const [credentialReviews, setCredentialReviews] = useState<TutorCredentialReviewRecord[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setLoadError(null)
+    void Promise.all([listAdminUsers(), listAdminPayments(), listTutorCredentialReviews()])
+      .then(([loadedUsers, loadedPayments, loadedReviews]) => {
+        if (!active) return
+        setUsers(loadedUsers)
+        setPayments(loadedPayments)
+        setCredentialReviews(loadedReviews)
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setLoadError(error instanceof Error ? error.message : 'No se pudieron cargar los datos del panel.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [refreshKey])
+
+  return {
+    users,
+    payments,
+    credentialReviews,
+    loading,
+    loadError,
+    refresh: () => setRefreshKey((value) => value + 1),
+  }
+}
+
 function AdminHome({ onNavigate }: { onNavigate: (section: AdminSection) => void }) {
   const today = new Intl.DateTimeFormat('es-MX', {
     dateStyle: 'full',
     timeZone: 'America/Merida',
   }).format(new Date())
+  const { users, payments, credentialReviews, loading, loadError, refresh } = useAdminOverview()
+  const todayKey = meridaDayKey(new Date())
+  const activeUsers = users.filter((user) => user.status !== 'Suspendido')
+  const tutorCount = users.filter((user) => user.role === 'Tutor').length
+  const studentCount = users.filter((user) => user.role === 'Alumno').length
+  const classesToday = payments.filter(
+    (payment) => payment.startsAt && meridaDayKey(new Date(payment.startsAt)) === todayKey,
+  )
+  const releasedPayments = payments.filter((payment) => payment.status === 'Liberado')
+  const incomeMxn = releasedPayments.reduce((sum, payment) => sum + payment.amountMxn, 0)
+  const commissionsMxn = releasedPayments.reduce((sum, payment) => sum + payment.tutorCommissionMxn, 0)
+  const openDisputes = payments.filter((payment) => payment.status === 'En disputa').length
+  const pendingCredentials = credentialReviews.filter(
+    (item) => item.verificationStatus === 'pending' || item.verificationStatus === 'in_review',
+  )
+  const incomeLast30Days = Array.from({ length: 30 }, (_, index) => {
+    const day = new Date(Date.now() - (29 - index) * 86_400_000)
+    const key = meridaDayKey(day)
+    return {
+      key,
+      label: new Intl.DateTimeFormat('es-MX', { day: 'numeric', timeZone: MERIDA_TIME_ZONE }).format(day),
+      total: releasedPayments.reduce(
+        (sum, payment) =>
+          sum + (payment.startsAt && meridaDayKey(new Date(payment.startsAt)) === key ? payment.amountMxn : 0),
+        0,
+      ),
+    }
+  })
+  const income30Total = incomeLast30Days.reduce((sum, day) => sum + day.total, 0)
+  const income30Max = Math.max(...incomeLast30Days.map((day) => day.total), 0)
+  const recentActivity: string[] = [
+    ...payments.slice(0, 3).map(
+      (payment) =>
+        `Clase de ${payment.subject ?? 'sin materia'} · ${payment.tutorName} con ${payment.studentName} · ${formatMoney(payment.amountMxn)} · ${payment.status}`,
+    ),
+    ...pendingCredentials
+      .slice(0, 2)
+      .map((item) => `Expediente pendiente de verificación: ${item.tutorName}`),
+  ]
   return (
     <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-[28px] font-bold">Inicio</h1>
         <p className="text-g600">{today} · Mérida</p>
       </div>
+      {loading && <p role="status" className="text-g600">Cargando datos del panel…</p>}
+      {loadError && (
+        <div className="rounded-card border border-err bg-err-bg p-4 text-err">
+          <p role="alert" className="font-semibold">{loadError}</p>
+          <Button className="mt-3" variant="secondary" onClick={refresh}>Reintentar</Button>
+        </div>
+      )}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <KpiCard label="Usuarios activos" value="0" detail="Sin datos disponibles" icon={Users} />
-        <KpiCard label="Clases hoy" value="0" detail="Sin datos disponibles" icon={CalendarIcon} />
-        <KpiCard label="Ingresos MXN" value="$0.00" detail="Sin operaciones registradas" icon={CircleDollarSign} />
-        <KpiCard label="Comisiones" value="$0.00" detail="Sin operaciones registradas" icon={CreditCard} />
-        <KpiCard label="Disputas abiertas" value="0" detail="Sin disputas registradas" icon={AlertTriangle} />
+        <KpiCard label="Usuarios activos" value={loading ? '…' : String(activeUsers.length)} detail={users.length === 0 ? 'Sin cuentas registradas' : `${tutorCount} tutores · ${studentCount} alumnos`} icon={Users} />
+        <KpiCard label="Clases hoy" value={loading ? '…' : String(classesToday.length)} detail={payments.length === 0 ? 'Sin reservas registradas' : 'Reservas para hoy'} icon={CalendarIcon} />
+        <KpiCard label="Ingresos MXN" value={formatMoney(incomeMxn)} detail={releasedPayments.length === 0 ? 'Sin operaciones registradas' : `${releasedPayments.length} clases completadas cobradas`} icon={CircleDollarSign} />
+        <KpiCard label="Comisiones" value={formatMoney(commissionsMxn)} detail={releasedPayments.length === 0 ? 'Sin operaciones registradas' : 'Comisión del 15 % sobre clases completadas'} icon={CreditCard} />
+        <KpiCard label="Disputas abiertas" value={String(openDisputes)} detail="Sin disputas registradas" icon={AlertTriangle} />
       </section>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.7fr_1fr]">
         <section className="rounded-card border border-g200 bg-white p-5 shadow-sm">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div><h2 className="text-[18px] font-bold">Ingresos de los últimos 30 días</h2><p className="text-[12px] text-g600">Cobros procesados en MXN</p></div>
-            <p className="text-[22px] font-bold">$0.00 MXN</p>
+            <div><h2 className="text-[18px] font-bold">Ingresos de los últimos 30 días</h2><p className="text-[12px] text-g600">Clases completadas cobradas en MXN</p></div>
+            <p className="text-[22px] font-bold">{formatMoney(income30Total)}</p>
           </div>
-          <div className="mt-5 grid h-52 place-items-center border border-dashed border-g300 text-g600">
-            Aún no hay datos para mostrar.
-          </div>
+          {income30Max > 0 ? (
+            <div className="mt-5 flex h-52 items-end gap-1" role="img" aria-label={`Ingresos diarios de los últimos 30 días, total ${formatMoney(income30Total)}`}>
+              {incomeLast30Days.map((day) => (
+                <div
+                  key={day.key}
+                  title={`${day.label}: ${formatMoney(day.total)}`}
+                  className="flex-1 rounded-t bg-ink"
+                  style={{ height: `${day.total > 0 ? Math.max(4, (day.total / income30Max) * 100) : 0}%` }}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="mt-5 grid h-52 place-items-center border border-dashed border-g300 text-g600">
+              Aún no hay datos para mostrar.
+            </div>
+          )}
         </section>
         <section className="rounded-card border border-g200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between"><h2 className="text-[18px] font-bold">Pendientes</h2><span className="rounded-full bg-g100 px-3 py-1 font-bold text-g700">0</span></div>
+          <div className="flex items-center justify-between"><h2 className="text-[18px] font-bold">Pendientes</h2><span className="rounded-full bg-g100 px-3 py-1 font-bold text-g700">{pendingCredentials.length + INITIAL_REPORTED_PROFILES.length + openDisputes}</span></div>
           <div className="mt-3 flex flex-col gap-2">
             {[
-              ['Credenciales', '0 expedientes', 'verification'],
-              ['Reportes', '0 reportes', 'moderation'],
-              ['Disputas', '0 pagos retenidos', 'payments'],
+              ['Credenciales', `${pendingCredentials.length} expedientes`, 'verification'],
+              ['Reportes', `${INITIAL_REPORTED_PROFILES.length} reportes`, 'moderation'],
+              ['Disputas', `${openDisputes} pagos en disputa`, 'payments'],
             ].map(([title, detail, section]) => (
               <button key={title as string} type="button" onClick={() => onNavigate(section as AdminSection)} className="flex min-h-16 items-center justify-between rounded-btn border border-g200 bg-g50 p-3 text-left">
                 <span><span className="block font-bold">{title as string}</span><span className="text-[12px] text-g600">{detail as string}</span></span>
@@ -353,7 +480,15 @@ function AdminHome({ onNavigate }: { onNavigate: (section: AdminSection) => void
       </div>
       <section className="rounded-card border border-g200 bg-white p-5 shadow-sm">
         <h2 className="text-[18px] font-bold">Actividad reciente</h2>
-        <p className="mt-3 rounded-btn bg-g50 p-4 text-g600">Aún no hay actividad registrada.</p>
+        {recentActivity.length > 0 ? (
+          <ul className="mt-3 flex flex-col gap-2">
+            {recentActivity.map((item) => (
+              <li key={item} className="rounded-btn bg-g50 p-4">{item}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 rounded-btn bg-g50 p-4 text-g600">Aún no hay actividad registrada.</p>
+        )}
       </section>
     </div>
   )
@@ -1007,54 +1142,407 @@ function ModerationSection() {
 }
 
 function PaymentsSection() {
-  const payments: AdminPaymentRow[] = []
+  const { payments, loading, loadError, refresh } = useAdminOverview()
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const todayKey = meridaDayKey(new Date())
+  const volumeToday = payments
+    .filter((payment) => payment.startsAt && meridaDayKey(new Date(payment.startsAt)) === todayKey)
+    .reduce((sum, payment) => sum + payment.amountMxn, 0)
+  const retained = payments.filter((payment) => payment.status === 'Retenido')
+  const retainedMxn = retained.reduce((sum, payment) => sum + payment.amountMxn, 0)
+  const refunded = payments.filter((payment) => payment.status === 'Reembolsado')
+  const refundedMxn = refunded.reduce((sum, payment) => sum + payment.amountMxn, 0)
+  const openDisputes = payments.filter((payment) => payment.status === 'En disputa')
+  const selected = payments.find((payment) => payment.id === selectedId) ?? null
 
   return (
     <div>
-      <div><h1 className="text-[28px] font-bold">Pagos y disputas</h1><p className="text-g600">Los datos aparecerán cuando los pagos estén conectados.</p></div>
+      <div><h1 className="text-[28px] font-bold">Pagos y disputas</h1><p className="text-g600">Pagos derivados de las reservas de clase registradas en Supabase.</p></div>
+      {loading && <p role="status" className="mt-3 text-g600">Cargando pagos…</p>}
+      {loadError && (
+        <div className="mt-3 rounded-card border border-err bg-err-bg p-4 text-err">
+          <p role="alert" className="font-semibold">{loadError}</p>
+          <Button className="mt-3" variant="secondary" onClick={refresh}>Reintentar</Button>
+        </div>
+      )}
       <section className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Volumen hoy" value="$0.00" detail="Sin operaciones registradas" icon={CircleDollarSign} />
-        <KpiCard label="Fondos retenidos" value="$0.00" detail="Sin operaciones registradas" icon={Lock} />
-        <KpiCard label="Disputas abiertas" value="0" detail="Sin disputas registradas" icon={AlertTriangle} />
-        <KpiCard label="Reembolsos" value="$0.00" detail="Sin reembolsos registrados" icon={RotateCcw} />
+        <KpiCard label="Volumen hoy" value={formatMoney(volumeToday)} detail={payments.length === 0 ? 'Sin operaciones registradas' : 'Total de las reservas de hoy'} icon={CircleDollarSign} />
+        <KpiCard label="Fondos retenidos" value={formatMoney(retainedMxn)} detail={retained.length === 0 ? 'Sin operaciones registradas' : `${retained.length} pagos retenidos`} icon={Lock} />
+        <KpiCard label="Disputas abiertas" value={String(openDisputes.length)} detail="Sin disputas registradas" icon={AlertTriangle} />
+        <KpiCard label="Reembolsos" value={formatMoney(refundedMxn)} detail={refunded.length === 0 ? 'Sin reembolsos registrados' : `${refunded.length} reservas canceladas o rechazadas`} icon={RotateCcw} />
       </section>
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[1.15fr_1fr]">
-        <ListState count={payments.length} emptyTitle="Sin pagos registrados" emptyDescription="Los pagos y disputas aparecerán aquí cuando se conecte la pasarela de pago." loadingLabel="Cargando pagos y disputas">
-          <div />
-        </ListState>
-        <aside className="grid min-h-48 place-items-center rounded-card border border-dashed border-g300 bg-white p-5 text-center text-g600">
-          Selecciona un pago cuando haya operaciones registradas.
+        {loading ? (
+          <p role="status" className="rounded-card border border-g200 bg-white p-6 text-g600">Cargando pagos y disputas…</p>
+        ) : loadError ? null : (
+          <ListState
+            count={payments.length}
+            emptyTitle="Sin pagos registrados"
+            emptyDescription="Todavía no hay reservas de clase con cobro calculado. Los pagos aparecen aquí cuando se registra una reserva: el monto se calcula con la tarifa por hora del tutor."
+            loadingLabel="Cargando pagos y disputas"
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left">
+                <thead className="bg-g100 text-[12px] text-g600">
+                  <tr><th className="p-3">Reserva</th><th className="p-3">Alumno · Tutor</th><th className="p-3">Fecha</th><th className="p-3">Monto</th><th className="p-3">Estado</th></tr>
+                </thead>
+                <tbody className="divide-y divide-g200">
+                  {payments.map((payment) => (
+                    <tr key={payment.id} onClick={() => setSelectedId(payment.id)} className={cx('cursor-pointer hover:bg-g50', selectedId === payment.id && 'bg-g50')}>
+                      <td className="p-3"><p className="font-semibold">{payment.subject ?? 'Clase'}</p><p className="text-[12px] text-g600">{payment.reservationId.slice(0, 8)}</p></td>
+                      <td className="p-3"><p className="font-semibold">{payment.studentName}</p><p className="text-[12px] text-g600">{payment.tutorName}</p></td>
+                      <td className="p-3">{payment.startsAt ? formatBookingDate(payment.startsAt) : 'Sin fecha'}</td>
+                      <td className="p-3 font-semibold">{formatMoney(payment.amountMxn)}</td>
+                      <td className="p-3"><StatusChip status={payment.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </ListState>
+        )}
+        <aside className="rounded-card border border-g200 bg-white p-5 shadow-sm">
+          {selected ? (
+            <div>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-[18px] font-bold">{selected.subject ?? 'Clase'}</h2>
+                  <p className="text-[12px] text-g600">Reserva {selected.reservationId.slice(0, 8)} · {selected.startsAt ? formatBookingDate(selected.startsAt) : 'Sin fecha'}</p>
+                </div>
+                <StatusChip status={selected.status} />
+              </div>
+              <dl className="mt-4 grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-2">
+                <div><dt className="text-g600">Alumno</dt><dd className="font-semibold">{selected.studentName}</dd></div>
+                <div><dt className="text-g600">Tutor</dt><dd className="font-semibold">{selected.tutorName}</dd></div>
+                <div><dt className="text-g600">Total cobrado al alumno</dt><dd className="font-semibold">{formatMoney(selected.amountMxn)}</dd></div>
+                <div><dt className="text-g600">Cargo por servicio (10 %)</dt><dd className="font-semibold">{formatMoney(selected.serviceFeeMxn)}</dd></div>
+                <div><dt className="text-g600">Comisión del tutor (15 %)</dt><dd className="font-semibold">{formatMoney(selected.tutorCommissionMxn)}</dd></div>
+                <div><dt className="text-g600">Neto para el tutor</dt><dd className="font-semibold">{formatMoney(selected.tutorNetMxn)}</dd></div>
+                <div><dt className="text-g600">Estado de la reserva</dt><dd className="font-semibold">{selected.bookingStatus ? BOOKING_STATUS_LABELS[selected.bookingStatus] ?? selected.bookingStatus : 'Sin información'}</dd></div>
+                <div><dt className="text-g600">Tarjeta</dt><dd className="font-semibold">{selected.cardUsed}</dd></div>
+              </dl>
+              <p className="mt-4 rounded-btn bg-g50 p-3 text-[12px] text-g600">
+                No hay una pasarela de pago conectada: no existen cargos reales con tarjeta. El monto refleja la tarifa por hora del tutor más el 10 % de servicio.
+              </p>
+            </div>
+          ) : (
+            <p className="grid min-h-48 place-items-center text-center text-g600">
+              Selecciona un pago cuando haya operaciones registradas.
+            </p>
+          )}
         </aside>
       </div>
+      <section className="mt-4 rounded-card border border-g200 bg-white p-5 shadow-sm">
+        <h2 className="text-[18px] font-bold">Disputas</h2>
+        {openDisputes.length > 0 ? (
+          <ul className="mt-3 flex flex-col gap-2">
+            {openDisputes.map((payment) => (
+              <li key={payment.id} className="rounded-btn border border-warn bg-warn-bg p-3 font-semibold text-warn">
+                {payment.subject ?? 'Clase'} · {payment.studentName} con {payment.tutorName} · {formatMoney(payment.amountMxn)}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 rounded-btn bg-g50 p-4 text-g600">Sin disputas registradas. No existe un registro de disputas en Supabase.</p>
+        )}
+      </section>
     </div>
   )
 }
 
 function CommissionsSection() {
+  const { payments, loading, loadError, refresh } = useAdminOverview()
+  const released = payments.filter((payment) => payment.status === 'Liberado')
+  const serviceFeesMxn = released.reduce((sum, payment) => sum + payment.serviceFeeMxn, 0)
+  const commissionsMxn = released.reduce((sum, payment) => sum + payment.tutorCommissionMxn, 0)
+  const tutorNetMxn = released.reduce((sum, payment) => sum + payment.tutorNetMxn, 0)
+  const byTutor = new Map<string, { classes: number; commission: number; net: number }>()
+  for (const payment of released) {
+    const current = byTutor.get(payment.tutorName) ?? { classes: 0, commission: 0, net: 0 }
+    current.classes += 1
+    current.commission += payment.tutorCommissionMxn
+    current.net += payment.tutorNetMxn
+    byTutor.set(payment.tutorName, current)
+  }
+  const tutorRows = [...byTutor.entries()]
+    .map(([tutorName, totals]) => ({ tutorName, ...totals }))
+    .sort((a, b) => b.commission - a.commission)
+
   return (
     <section>
       <h1 className="text-[28px] font-bold">Comisiones y planes</h1>
-      <p className="text-g600">La configuración de tarifas y planes todavía no está conectada.</p>
-      <p className="mt-5 rounded-card border border-dashed border-g300 bg-white p-6 text-center text-g600">
-        No hay reglas ni cambios registrados.
-      </p>
+      <p className="text-g600">Reglas vigentes de la plataforma y totales calculados con las clases completadas.</p>
+      {loading && <p role="status" className="mt-3 text-g600">Cargando comisiones…</p>}
+      {loadError && (
+        <div className="mt-3 rounded-card border border-err bg-err-bg p-4 text-err">
+          <p role="alert" className="font-semibold">{loadError}</p>
+          <Button className="mt-3" variant="secondary" onClick={refresh}>Reintentar</Button>
+        </div>
+      )}
+      <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <article className="rounded-card border border-g200 bg-white p-5 shadow-sm">
+          <h2 className="text-[18px] font-bold">Reglas vigentes</h2>
+          <dl className="mt-3 flex flex-col gap-3 text-[14px]">
+            <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Cargo por servicio al alumno</dt><dd className="font-bold">10 % de la tarifa</dd></div>
+            <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Comisión estándar del tutor</dt><dd className="font-bold">15 % de la tarifa</dd></div>
+            <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Comisión de tutor destacado</dt><dd className="font-bold">5 % de la tarifa</dd></div>
+          </dl>
+          <p className="mt-4 text-[12px] text-g600">
+            No existe una tabla de planes o comisiones en Supabase: estas son las reglas actuales de la plataforma
+            (src/services/pagos.ts) y se aplican igual a todas las reservas. No hay planes distintos por tutor.
+          </p>
+        </article>
+        <article className="rounded-card border border-g200 bg-white p-5 shadow-sm">
+          <h2 className="text-[18px] font-bold">Totales de clases completadas</h2>
+          {released.length === 0 ? (
+            <p className="mt-3 rounded-btn bg-g50 p-4 text-g600">Sin clases completadas todavía: no hay comisiones ni cargos por servicio que mostrar.</p>
+          ) : (
+            <dl className="mt-3 flex flex-col gap-3 text-[14px]">
+              <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Cargos por servicio (10 %)</dt><dd className="font-bold">{formatMoney(serviceFeesMxn)}</dd></div>
+              <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Comisiones retenidas (15 % / 5 %)</dt><dd className="font-bold">{formatMoney(commissionsMxn)}</dd></div>
+              <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Neto pagado a tutores</dt><dd className="font-bold">{formatMoney(tutorNetMxn)}</dd></div>
+              <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Clases completadas</dt><dd className="font-bold">{released.length}</dd></div>
+            </dl>
+          )}
+        </article>
+      </div>
+      <article className="mt-4 rounded-card border border-g200 bg-white p-5 shadow-sm">
+        <h2 className="text-[18px] font-bold">Comisiones por tutor</h2>
+        {tutorRows.length === 0 ? (
+          <p className="mt-3 rounded-btn bg-g50 p-4 text-g600">Sin comisiones registradas.</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[560px] text-left">
+              <thead className="bg-g100 text-[12px] text-g600">
+                <tr><th className="p-3">Tutor</th><th className="p-3">Clases completadas</th><th className="p-3">Comisión retenida</th><th className="p-3">Neto</th></tr>
+              </thead>
+              <tbody className="divide-y divide-g200">
+                {tutorRows.map((row) => (
+                  <tr key={row.tutorName}>
+                    <td className="p-3 font-semibold">{row.tutorName}</td>
+                    <td className="p-3">{row.classes}</td>
+                    <td className="p-3 font-semibold">{formatMoney(row.commission)}</td>
+                    <td className="p-3 font-semibold">{formatMoney(row.net)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </article>
     </section>
   )
 }
 
-function GenericAdminSection({ section }: { section: AdminSection }) {
-  const sections: Partial<Record<AdminSection, [string, string, typeof Gavel]>> = {
-    moderation: ['Moderación', 'Reportes de conducta, contenido y contacto externo.', Gavel],
-    payments: ['Pagos y disputas', 'Los datos aparecerán cuando los pagos estén conectados.', CreditCard],
-    commissions: ['Comisiones y planes', 'La configuración de tarifas todavía no está conectada.', CircleDollarSign],
-    metrics: ['Métricas', 'Reservas, conversión, retención e ingresos en MXN.', BarChart3],
-    settings: ['Ajustes', 'Seguridad, permisos, notificaciones y políticas.', Settings],
-  }
-  const content = sections[section]
-  if (!content) return null
-  const [title, detail, Icon] = content
+function MetricsSection() {
+  const { users, payments, credentialReviews, loading, loadError, refresh } = useAdminOverview()
+  const tutors = users.filter((user) => user.role === 'Tutor')
+  const students = users.filter((user) => user.role === 'Alumno')
+  const verifiedTutors = tutors.filter((user) => user.verificationStatus === 'verified')
+  const pendingCredentials = credentialReviews.filter(
+    (item) => item.verificationStatus === 'pending' || item.verificationStatus === 'in_review',
+  )
+  const suspended = users.filter((user) => user.status === 'Suspendido')
+  const released = payments.filter((payment) => payment.status === 'Liberado')
+  const retained = payments.filter((payment) => payment.status === 'Retenido')
+  const refunded = payments.filter((payment) => payment.status === 'Reembolsado')
+  const incomeMxn = released.reduce((sum, payment) => sum + payment.amountMxn, 0)
+  const commissionsMxn = released.reduce((sum, payment) => sum + payment.tutorCommissionMxn, 0)
+  const serviceFeesMxn = released.reduce((sum, payment) => sum + payment.serviceFeeMxn, 0)
+  const rates = tutors
+    .map((user) => user.hourlyRateMxn)
+    .filter((rate): rate is number => rate !== null)
+  const averageRate = rates.length > 0 ? rates.reduce((sum, rate) => sum + rate, 0) / rates.length : 0
+  const todayKey = meridaDayKey(new Date())
+  const last30Days = payments.filter(
+    (payment) =>
+      payment.startsAt &&
+      (Date.now() - Date.parse(payment.startsAt)) / 86_400_000 <= 30 &&
+      Date.parse(payment.startsAt) <= Date.now(),
+  )
+  const incomeLast30Days = last30Days
+    .filter((payment) => payment.status === 'Liberado')
+    .reduce((sum, payment) => sum + payment.amountMxn, 0)
+  const topTutors = [...tutors]
+    .sort((a, b) => b.classes - a.classes)
+    .slice(0, 5)
+
   return (
-    <div><h1 className="text-[28px] font-bold">{title}</h1><p className="text-g600">{detail}</p><section className="mt-5 rounded-card border border-dashed border-g300 bg-white p-6 text-center text-g600">No hay información registrada.</section></div>
+    <div>
+      <div><h1 className="text-[28px] font-bold">Métricas</h1><p className="text-g600">Reservas, usuarios e ingresos en MXN, calculados con los datos de Supabase.</p></div>
+      {loading && <p role="status" className="mt-3 text-g600">Cargando métricas…</p>}
+      {loadError && (
+        <div className="mt-3 rounded-card border border-err bg-err-bg p-4 text-err">
+          <p role="alert" className="font-semibold">{loadError}</p>
+          <Button className="mt-3" variant="secondary" onClick={refresh}>Reintentar</Button>
+        </div>
+      )}
+      <section className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard label="Usuarios registrados" value={loading ? '…' : String(users.length)} detail={`${students.length} alumnos · ${tutors.length} tutores`} icon={Users} />
+        <KpiCard label="Tutores verificados" value={loading ? '…' : String(verifiedTutors.length)} detail={pendingCredentials.length === 0 ? 'Sin expedientes pendientes' : `${pendingCredentials.length} expedientes pendientes`} icon={BadgeCheck} />
+        <KpiCard label="Reservas registradas" value={loading ? '…' : String(payments.length)} detail={`${released.length} completadas · ${retained.length} retenidas · ${refunded.length} reembolsadas`} icon={CalendarIcon} />
+        <KpiCard label="Cuentas suspendidas" value={loading ? '…' : String(suspended.length)} detail={suspended.length === 0 ? 'Sin suspensiones activas' : 'Cuentas suspendidas'} icon={UserX} />
+        <KpiCard label="Ingresos totales" value={formatMoney(incomeMxn)} detail={released.length === 0 ? 'Sin clases completadas' : `${released.length} clases completadas cobradas`} icon={CircleDollarSign} />
+        <KpiCard label="Ingresos últimos 30 días" value={formatMoney(incomeLast30Days)} detail={last30Days.length === 0 ? 'Sin reservas en los últimos 30 días' : `${last30Days.length} reservas en los últimos 30 días`} icon={BarChart3} />
+        <KpiCard label="Comisiones totales" value={formatMoney(commissionsMxn)} detail={released.length === 0 ? 'Sin clases completadas' : 'Comisión del tutor sobre clases completadas'} icon={CreditCard} />
+        <KpiCard label="Tarifa promedio por hora" value={rates.length === 0 ? 'Sin datos' : formatMoney(averageRate)} detail={rates.length === 0 ? 'Ningún tutor tiene tarifa registrada' : `${rates.length} tutores con tarifa`} icon={CircleDollarSign} />
+      </section>
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <section className="rounded-card border border-g200 bg-white p-5 shadow-sm">
+          <h2 className="text-[18px] font-bold">Reservas por estado de pago</h2>
+          {payments.length === 0 ? (
+            <p className="mt-3 rounded-btn bg-g50 p-4 text-g600">Sin reservas registradas.</p>
+          ) : (
+            <dl className="mt-3 flex flex-col gap-3 text-[14px]">
+              <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Liberadas (completadas)</dt><dd className="font-bold">{released.length} · {formatMoney(incomeMxn)}</dd></div>
+              <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Retenidas (pendientes o confirmadas)</dt><dd className="font-bold">{retained.length} · {formatMoney(retained.reduce((sum, payment) => sum + payment.amountMxn, 0))}</dd></div>
+              <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Reembolsadas (canceladas o rechazadas)</dt><dd className="font-bold">{refunded.length} · {formatMoney(refunded.reduce((sum, payment) => sum + payment.amountMxn, 0))}</dd></div>
+              <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Cargos por servicio cobrados</dt><dd className="font-bold">{formatMoney(serviceFeesMxn)}</dd></div>
+            </dl>
+          )}
+        </section>
+        <section className="rounded-card border border-g200 bg-white p-5 shadow-sm">
+          <h2 className="text-[18px] font-bold">Tutores con más clases</h2>
+          {topTutors.length === 0 || topTutors.every((user) => user.classes === 0) ? (
+            <p className="mt-3 rounded-btn bg-g50 p-4 text-g600">Sin clases registradas por tutor.</p>
+          ) : (
+            <ul className="mt-3 flex flex-col gap-2">
+              {topTutors.map((user) => (
+                <li key={user.id} className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3">
+                  <span className="font-semibold">{user.name}</span>
+                  <span className="font-bold">{user.classes} {user.classes === 1 ? 'clase' : 'clases'}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-[12px] text-g600">Clases de hoy: {payments.filter((payment) => payment.startsAt && meridaDayKey(new Date(payment.startsAt)) === todayKey).length} reservas.</p>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function SettingsSection({ onLogoutToLogin }: { onLogoutToLogin?: () => void }) {
+  const session = useAuthSession()
+  const [mfaStatus, setMfaStatus] = useState<'loading' | 'enabled' | 'disabled' | 'unknown'>('loading')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordError, setPasswordError] = useState<string | null>(null)
+  const [passwordNotice, setPasswordNotice] = useState<string | null>(null)
+  const [savingPassword, setSavingPassword] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void getSupabaseClient()
+      .auth.mfa.listFactors()
+      .then(({ data, error }) => {
+        if (!active) return
+        if (error) {
+          setMfaStatus('unknown')
+          return
+        }
+        setMfaStatus(data.totp.some((factor) => factor.status === 'verified') ? 'enabled' : 'disabled')
+      })
+      .catch(() => {
+        if (active) setMfaStatus('unknown')
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function handlePasswordChange(event: FormEvent) {
+    event.preventDefault()
+    setPasswordError(null)
+    setPasswordNotice(null)
+    if (newPassword.length < 8) {
+      setPasswordError('La contraseña debe tener al menos 8 caracteres.')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Las contraseñas no coinciden.')
+      return
+    }
+    setSavingPassword(true)
+    try {
+      await updatePassword(newPassword)
+      setPasswordNotice('Contraseña actualizada correctamente.')
+      setNewPassword('')
+      setConfirmPassword('')
+    } catch (error) {
+      setPasswordError(error instanceof Error ? error.message : 'No se pudo actualizar la contraseña.')
+    } finally {
+      setSavingPassword(false)
+    }
+  }
+
+  async function handleLogout() {
+    setLoggingOut(true)
+    try {
+      await logout()
+      onLogoutToLogin?.()
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'No se pudo cerrar la sesión.')
+      setLoggingOut(false)
+    }
+  }
+
+  return (
+    <div>
+      <div><h1 className="text-[28px] font-bold">Ajustes</h1><p className="text-g600">Cuenta, seguridad y sesión del administrador.</p></div>
+      <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <section className="rounded-card border border-g200 bg-white p-5 shadow-sm">
+          <h2 className="text-[18px] font-bold">Cuenta</h2>
+          <dl className="mt-3 grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-2">
+            <div><dt className="text-g600">Nombre</dt><dd className="font-semibold">{session?.fullName || 'Sin nombre registrado'}</dd></div>
+            <div><dt className="text-g600">Correo</dt><dd className="font-semibold">{session?.email || 'Sin correo registrado'}</dd></div>
+            <div><dt className="text-g600">Rol</dt><dd className="font-semibold">Administrador</dd></div>
+            <div><dt className="text-g600">Verificación en dos pasos</dt><dd className="font-semibold">{mfaStatus === 'loading' ? 'Consultando…' : mfaStatus === 'enabled' ? 'Activada' : mfaStatus === 'disabled' ? 'No activada' : 'No se pudo verificar'}</dd></div>
+          </dl>
+          <p className="mt-4 rounded-btn bg-g50 p-3 text-[12px] text-g600">
+            El acceso administrativo siempre pide el código de 6 dígitos de la aplicación autenticadora.
+            Si la verificación no está activada, se te pedirá configurarla al iniciar sesión.
+          </p>
+        </section>
+        <section className="rounded-card border border-g200 bg-white p-5 shadow-sm">
+          <h2 className="text-[18px] font-bold">Cambiar contraseña</h2>
+          <form noValidate className="mt-3 flex flex-col gap-3" onSubmit={(event) => void handlePasswordChange(event)}>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="admin-new-password" className="text-[12px] font-semibold text-g700">Contraseña nueva</label>
+              <input
+                id="admin-new-password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => { setNewPassword(e.target.value); setPasswordError(null); setPasswordNotice(null) }}
+                autoComplete="new-password"
+                className="min-h-12 w-full rounded-btn border border-g500 px-4 outline-none focus:border-ink"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="admin-confirm-password" className="text-[12px] font-semibold text-g700">Confirmar contraseña nueva</label>
+              <input
+                id="admin-confirm-password"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => { setConfirmPassword(e.target.value); setPasswordError(null); setPasswordNotice(null) }}
+                autoComplete="new-password"
+                className="min-h-12 w-full rounded-btn border border-g500 px-4 outline-none focus:border-ink"
+              />
+            </div>
+            <p className="text-[12px] text-g600">Mínimo 8 caracteres.</p>
+            {passwordError && <p role="alert" className="rounded-btn border border-err bg-err-bg p-3 font-semibold text-err">{passwordError}</p>}
+            {passwordNotice && <p role="status" className="rounded-btn bg-ok-bg p-3 font-semibold text-ok">{passwordNotice}</p>}
+            <Button type="submit" loading={savingPassword}>Guardar contraseña nueva</Button>
+          </form>
+        </section>
+      </div>
+      <section className="mt-4 rounded-card border border-g200 bg-white p-5 shadow-sm">
+        <h2 className="text-[18px] font-bold">Sesión</h2>
+        <p className="mt-1 text-g600">Cierra la sesión administrativa en este dispositivo.</p>
+        <Button variant="secondary" className="mt-3" loading={loggingOut} onClick={() => void handleLogout()}>Cerrar sesión</Button>
+      </section>
+    </div>
   )
 }
 
@@ -1132,7 +1620,8 @@ export function AdminApp({
           <span className="min-w-0 flex-1 truncate font-bold md:hidden">{sectionLabel}</span>
           <div className="relative hidden max-w-xl flex-1 sm:block"><Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-g500" aria-hidden /><input value={globalQuery} onChange={(e) => setGlobalQuery(e.target.value)} placeholder="Buscar usuarios, reservas, pagos o disputas" aria-label="Búsqueda global" className="min-h-11 w-full rounded-btn border border-g500 bg-g50 pl-10 pr-4 outline-none focus:border-ink" /></div>
           <span className="hidden min-h-8 items-center gap-1 rounded-full bg-g100 px-3 text-[12px] font-semibold xl:inline-flex"><Clock size={14} aria-hidden /> Mérida (UTC-6)</span>
-          <button type="button" className="grid size-11 place-items-center rounded-full hover:bg-g100" aria-label="Notificaciones"><Bell size={21} aria-hidden /></button>
+          <NotificationBell onOpenReview={() => setSection('verification')} />
+          <ThemeToggle />
           <div className="relative">
             <button
               type="button"
@@ -1176,7 +1665,8 @@ export function AdminApp({
           {section === 'moderation' && <ModerationSection />}
           {section === 'payments' && <PaymentsSection />}
           {section === 'commissions' && <CommissionsSection />}
-          {!['home', 'users', 'verification', 'moderation', 'payments', 'commissions'].includes(section) && <GenericAdminSection section={section} />}
+          {section === 'metrics' && <MetricsSection />}
+          {section === 'settings' && <SettingsSection onLogoutToLogin={onLogoutToLogin} />}
         </main>
       </div>
     </div>

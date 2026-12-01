@@ -2,6 +2,9 @@
 @import 'tailwindcss';
 @import './tokens.css';
 
+/* Modo oscuro por clase: se activa con `.dark` en <html> (ver app-shell.tsx). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   html,
   body,

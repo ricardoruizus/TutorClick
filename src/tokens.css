@@ -40,3 +40,34 @@
   /* Espaciados base (múltiplos de 4 px) */
   --spacing: 4px;
 }
+
+/**
+ * Tema oscuro (clase `.dark` en <html>).
+ * Solo redefine las variables: ningún color claro cambia y todos los
+ * componentes que usan los tokens (bg-white, text-ink, bg-g100, …) se
+ * oscurecen solos. Los pares fondo/texto mantienen contraste legible:
+ * - ink pasa a casi blanco y white/g50 a grises muy oscuros.
+ * - g300 se deja en #71717a (no más oscuro) porque también se usa como
+ *   texto tenue (estrellas sin rellenar, botones deshabilitados).
+ * - Los estados semánticos usan texto claro sobre fondo oscuro.
+ */
+.dark {
+  color-scheme: dark;
+  --color-ink: #f4f4f5;
+  --color-g50: #131316;
+  --color-g100: #27272a;
+  --color-g200: #3f3f46;
+  --color-g300: #71717a;
+  --color-g500: #a1a1aa;
+  --color-g600: #d4d4d8;
+  --color-g700: #e4e4e7;
+  --color-white: #1b1b1f;
+  --color-ok: #4ade80;
+  --color-ok-bg: #14532d;
+  --color-warn: #fbbf24;
+  --color-warn-bg: #451a03;
+  --color-err: #f87171;
+  --color-err-bg: #450a0a;
+  --color-info: #60a5fa;
+  --color-info-bg: #172554;
+}

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import {
-  GraduationCap, Eye, EyeOff, AlertTriangle, ChevronLeft, MapPin, Video, Shuffle, CheckCircle2, Check,
+  GraduationCap, AlertTriangle, ChevronLeft, MapPin, Video, Shuffle, CheckCircle2, Check,
   BookOpen, Mail, ChevronDown, Info, Circle, CircleDot, MailCheck, ShieldCheck, Clock,
 } from 'lucide-react'
 import { Button } from '../../components/ui/ds'
@@ -114,18 +114,11 @@ function Field({ id, label, type = 'text', value, onChange, error, help, placeho
 function PasswordField({ id, label, value, onChange, error, help, children }: {
   id: string; label: string; value: string; onChange: (v: string) => void; error?: string; help?: string; children?: ReactNode
 }) {
-  const [show, setShow] = useState(false)
   return (
     <div className="flex flex-col gap-2">
       <FieldShell id={id} label={label} error={error} help={help}>
-        <div className="relative">
-          <input id={id} type={show ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)}
-            aria-invalid={!!error} aria-describedby={id + '-m'} autoComplete="current-password" className={cx(inputCls(error), 'pr-24')} />
-          <button type="button" onClick={() => setShow(!show)} aria-pressed={show}
-            className="absolute right-1 top-1/2 flex min-h-11 -translate-y-1/2 items-center gap-1.5 rounded-btn px-3 text-[14px] font-semibold hover:bg-g100">
-            {show ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}{show ? 'Ocultar' : 'Mostrar'}
-          </button>
-        </div>
+        <input id={id} type="password" value={value} onChange={(e) => onChange(e.target.value)}
+          aria-invalid={!!error} aria-describedby={id + '-m'} autoComplete="current-password" className={inputCls(error)} />
       </FieldShell>
       {children}
     </div>

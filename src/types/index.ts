@@ -146,6 +146,12 @@ export interface Pago {
   status: PaymentStatus
   cardUsed: string
   seriesNote?: string
+  /** Materia de la clase reservada (origen: class_bookings.subject). */
+  subject?: string
+  /** Fecha y hora de inicio de la clase reservada (origen: class_bookings.starts_at). */
+  startsAt?: string
+  /** Estado real de la reserva en Supabase (origen: class_bookings.status). */
+  bookingStatus?: ClassBookingStatus
 }
 
 export interface Disputa {

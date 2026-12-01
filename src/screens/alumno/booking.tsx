@@ -30,11 +30,23 @@ export interface BookingSelection {
   place: string | null
 }
 
+const bookingDateFormatters = new Map<string, Intl.DateTimeFormat>()
+
 function formatBookingDate(startsAt: string, options: Intl.DateTimeFormatOptions) {
-  return new Intl.DateTimeFormat('es-MX', {
-    ...options,
-    timeZone: MERIDA_TIME_ZONE,
-  }).format(new Date(startsAt))
+  // Los constructores de Intl.DateTimeFormat son caros (~0,3 ms cada uno):
+  // antes se creaba uno nuevo por cada slot en cada render, así que cada toque
+  // en un horario reconstruía cientos de formateadores. Se cachean por opciones
+  // (solo hay 3 combinaciones distintas en esta pantalla) y se reutilizan.
+  const cacheKey = JSON.stringify(options)
+  let formatter = bookingDateFormatters.get(cacheKey)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('es-MX', {
+      ...options,
+      timeZone: MERIDA_TIME_ZONE,
+    })
+    bookingDateFormatters.set(cacheKey, formatter)
+  }
+  return formatter.format(new Date(startsAt))
 }
 
 function getDefaultMockSlots(tutor: TutorData): AvailableClassSlot[] {
@@ -165,20 +177,32 @@ export function BookingScreen({
     tutor.subjects.length === 1 ? tutor.subjects[0] : '',
   )
   const [place, setPlace] = useState(MEETING_PLACES[0])
-  const selectedSlot = slots.find((slot) => `${slot.startsAt}-${slot.mode}` === selectedKey)
+  const selectedSlot = useMemo(
+    () => slots.find((slot) => `${slot.startsAt}-${slot.mode}` === selectedKey),
+    [slots, selectedKey],
+  )
   useEffect(() => {
     setSelectedKey('')
     setSelectedSubject(tutor.subjects.length === 1 ? tutor.subjects[0] : '')
   }, [tutor.id])
-  const groupedSlots = slots.reduce<Record<string, AvailableClassSlot[]>>((groups, slot) => {
-    const dateKey = formatBookingDate(slot.startsAt, {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-    groups[dateKey] = [...(groups[dateKey] ?? []), slot]
-    return groups
-  }, {})
+  // Antes se reagrupaban todos los slots en cada render (cada toque en un
+  // horario), llamando a formatBookingDate por slot y copiando el arreglo del
+  // día con spread en cada inserción (coste cuadrático por día). Ahora solo se
+  // recalcula cuando cambia la lista de slots.
+  const groupedSlots = useMemo(
+    () => slots.reduce<Record<string, AvailableClassSlot[]>>((groups, slot) => {
+      const dateKey = formatBookingDate(slot.startsAt, {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      })
+      const group = groups[dateKey] ?? []
+      group.push(slot)
+      groups[dateKey] = group
+      return groups
+    }, {}),
+    [slots],
+  )
 
   return (
     <Phone

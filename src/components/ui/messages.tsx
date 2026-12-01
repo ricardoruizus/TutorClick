@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CalendarDays,
@@ -13,6 +13,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Smile,
   X,
 } from 'lucide-react'
 import { Avatar, BottomNav, Button, StatusChip, TopBar, studentNav, tutorNav } from './ds'
@@ -28,6 +29,14 @@ import {
 import { DAY_SHORT_LABELS, formatTimeChip } from '../../data/mock'
 
 const cx = (...values: (string | false | undefined)[]) => values.filter(Boolean).join(' ')
+
+/** Emojis comunes para el chat, sin librería externa. */
+const EMOJI_CATEGORIES: { label: string; emojis: string[] }[] = [
+  { label: 'Caras', emojis: ['😀', '😄', '😁', '😂', '🙂', '😉', '😊', '😍', '😘', '😜', '🤪', '😎', '🥳', '🤔', '😢', '😭'] },
+  { label: 'Gestos', emojis: ['👍', '👎', '👏', '🙌', '🙏', '✌️', '🤝', '💪', '👋', '🫶'] },
+  { label: 'Corazones', emojis: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🤍', '💔', '💯', '✨'] },
+  { label: 'Celebración', emojis: ['🎉', '🎊', '⭐', '🔥', '🎓', '📚', '✏️', '💡', '✅', '❌'] },
+]
 
 export type MessageFilter = 'all' | 'unread'
 
@@ -327,6 +336,35 @@ export function ConversationScreen({
   const [actionError, setActionError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const emojiPickerRef = useRef<HTMLDivElement | null>(null)
+
+  // Cierra el panel de emojis al hacer clic fuera de él.
+  useEffect(() => {
+    if (!showEmojiPicker) return
+    function handleClickOutside(event: MouseEvent) {
+      if (emojiPickerRef.current && !emojiPickerRef.current.contains(event.target as Node)) {
+        setShowEmojiPicker(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [showEmojiPicker])
+
+  function insertEmoji(emoji: string) {
+    const input = inputRef.current
+    const start = input?.selectionStart ?? draft.length
+    const end = input?.selectionEnd ?? draft.length
+    const next = draft.slice(0, start) + emoji + draft.slice(end)
+    setDraft(next)
+    setShowEmojiPicker(false)
+    const cursor = start + emoji.length
+    window.setTimeout(() => {
+      input?.focus()
+      input?.setSelectionRange(cursor, cursor)
+    }, 0)
+  }
 
   const counterpart = role === 'alumno' ? thread.tutorName : thread.studentName
   const counterpartRoleLabel = role === 'alumno' ? 'Tutor' : 'Alumno'
@@ -347,6 +385,7 @@ export function ConversationScreen({
       })
       setDraft('')
       setAttachmentFile(null)
+      setShowEmojiPicker(false)
     } catch (sendError) {
       setActionError(sendError instanceof Error ? sendError.message : 'No se pudo enviar el mensaje.')
     } finally {
@@ -533,7 +572,7 @@ export function ConversationScreen({
       )}
 
       {/* Compositor con adjuntar y enviar */}
-      <div className="shrink-0 border-t border-g200 bg-white px-3 pb-4 pt-2.5 md:mx-auto md:w-full md:max-w-3xl">
+      <div className="relative shrink-0 border-t border-g200 bg-white px-3 pb-4 pt-2.5 md:mx-auto md:w-full md:max-w-3xl">
         {attachmentFile && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-btn bg-g100 px-3 py-1.5 text-[12px] font-semibold text-ink">
             <span className="flex min-w-0 items-center gap-1.5">
@@ -575,11 +614,55 @@ export function ConversationScreen({
             />
           </label>
 
+          {/* Selector de emojis */}
+          <div ref={emojiPickerRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowEmojiPicker((open) => !open)}
+              disabled={sending}
+              aria-label="Insertar emoji"
+              aria-expanded={showEmojiPicker}
+              aria-haspopup="true"
+              className="grid size-12 place-items-center rounded-btn border-2 border-g300 bg-white text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Smile size={20} aria-hidden />
+            </button>
+            {showEmojiPicker && (
+              <div
+                role="dialog"
+                aria-label="Elegir emoji"
+                className="absolute bottom-full left-0 z-20 mb-2 max-h-56 w-64 overflow-y-auto rounded-card border border-g300 bg-white p-2 shadow-lg"
+              >
+                {EMOJI_CATEGORIES.map((category) => (
+                  <div key={category.label} className="mb-1.5 last:mb-0">
+                    <p className="px-1 pb-1 text-[11px] font-bold uppercase tracking-wide text-g600">
+                      {category.label}
+                    </p>
+                    <div className="grid grid-cols-8 gap-0.5">
+                      {category.emojis.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => insertEmoji(emoji)}
+                          aria-label={`Insertar emoji ${emoji}`}
+                          className="grid size-8 place-items-center rounded-md text-[20px] leading-none hover:bg-g100"
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="min-w-0 flex-1">
             <label htmlFor={`chat-input-${role}`} className="sr-only">
               Escribe un mensaje
             </label>
             <input
+              ref={inputRef}
               id={`chat-input-${role}`}
               value={draft}
               maxLength={4000}

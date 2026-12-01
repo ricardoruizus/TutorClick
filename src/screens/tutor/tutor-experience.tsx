@@ -64,6 +64,7 @@ import {
   type TutorClassMode,
   type TutorCredentialKind,
   type TutorProfileRecord,
+  type TutorVerificationSummary,
 } from '../../services/perfiles'
 
 const cx = (...values: (string | false | undefined)[]) => values.filter(Boolean).join(' ')
@@ -730,6 +731,9 @@ export function TutorHomeScreen({
   bookingsLoading,
   bookingsError,
   fullName,
+  verificationSummary,
+  verificationLoading,
+  verificationError,
   onOpenSession,
   onStartSession,
   onTabSelect,
@@ -739,6 +743,9 @@ export function TutorHomeScreen({
   bookingsLoading: boolean
   bookingsError: string | null
   fullName: string
+  verificationSummary: TutorVerificationSummary | null
+  verificationLoading: boolean
+  verificationError: string | null
   onOpenSession: (id: string) => void
   onStartSession: (id: string) => void
   onTabSelect: (idx: number) => void
@@ -778,7 +785,15 @@ export function TutorHomeScreen({
       <TopBar title="Inicio" />
       <div className="flex-1 overflow-y-auto bg-g50 p-4">
         <ListState
-          count={sessions.length + activeBookings.length + Number(bookingsLoading) + Number(!!bookingsError)}
+          count={
+            sessions.length +
+            activeBookings.length +
+            Number(bookingsLoading) +
+            Number(!!bookingsError) +
+            Number(verificationLoading) +
+            Number(!!verificationSummary) +
+            Number(!!verificationError)
+          }
           emptyTitle="Aún no tienes clases"
           emptyDescription="Publica disponibilidad para recibir tu primera reserva."
           emptyAction="Ir al calendario"
@@ -791,6 +806,61 @@ export function TutorHomeScreen({
             <h1 className="mt-1 text-[24px] font-bold">Hola, {fullName}</h1>
             <p className="text-[14px] text-g600">Tienes {today.length} clases programadas para hoy.</p>
           </section>
+
+          {verificationLoading ? (
+            <p role="status" className="rounded-card border border-g200 bg-white p-4 text-[13px] text-g600">
+              Consultando el estado de tus credenciales…
+            </p>
+          ) : verificationError ? (
+            <p role="alert" className="rounded-card border border-err bg-err-bg p-4 text-[13px] font-semibold text-err">
+              {verificationError}
+            </p>
+          ) : verificationSummary && (
+            <section className={cx(
+              'flex flex-col gap-2 rounded-card border p-4',
+              verificationSummary.status === 'verified'
+                ? 'border-ok bg-ok-bg text-ok'
+                : verificationSummary.status === 'rejected'
+                  ? 'border-err bg-err-bg text-err'
+                  : verificationSummary.hasTitleDocument && verificationSummary.hasLicenseDocument
+                    ? 'border-warn bg-warn-bg text-warn'
+                    : 'border-info bg-info-bg text-info',
+            )}>
+              <div className="flex items-center gap-2 font-bold">
+                <ShieldCheck size={18} aria-hidden />
+                {verificationSummary.status === 'verified'
+                  ? 'Credenciales verificadas'
+                  : verificationSummary.status === 'rejected'
+                    ? 'Corrige tus credenciales'
+                    : verificationSummary.hasTitleDocument && verificationSummary.hasLicenseDocument
+                      ? 'Documentos enviados; pendientes de revisión'
+                      : 'Completa tu expediente de verificación'}
+              </div>
+              <p className="text-[13px]">
+                {verificationSummary.status === 'verified'
+                  ? 'Tu perfil profesional está verificado.'
+                  : verificationSummary.status === 'rejected'
+                    ? verificationSummary.rejectionReason || 'Revisa y reemplaza los documentos solicitados.'
+                    : verificationSummary.hasTitleDocument && verificationSummary.hasLicenseDocument
+                      ? 'Tu título y cédula están cargados y disponibles para el equipo de administración.'
+                      : `Para que Administración pueda revisar tu cuenta, carga ${[
+                          !verificationSummary.hasTitleDocument && 'el título profesional',
+                          !verificationSummary.hasLicenseDocument && 'la cédula profesional',
+                        ].filter(Boolean).join(' y ')} en Más → Credenciales.`}
+              </p>
+              {verificationSummary.status !== 'verified' && (
+                <Button
+                  variant="secondary"
+                  className="self-start"
+                  onClick={() => onTabSelect(4)}
+                >
+                  {verificationSummary.hasTitleDocument && verificationSummary.hasLicenseDocument
+                    ? 'Ver credenciales'
+                    : 'Ir a Más'}
+                </Button>
+              )}
+            </section>
+          )}
 
           <section>
             <div className="mb-2 flex items-center justify-between">
@@ -915,14 +985,6 @@ export function TutorHomeScreen({
             </div>
           </section>
 
-          <section className="flex items-center gap-3 rounded-card border border-warn bg-warn-bg p-4 text-warn">
-            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white"><ShieldCheck size={20} aria-hidden /></span>
-            <div>
-              <p className="font-bold">Verificación en revisión</p>
-              <p className="text-[12px]">Tu perfil será verificado en 24 a 48 h.</p>
-            </div>
-            <StatusChip status="En revisión" />
-          </section>
         </div>
         </ListState>
       </div>

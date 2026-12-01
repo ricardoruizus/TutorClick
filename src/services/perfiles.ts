@@ -43,6 +43,13 @@ export interface TutorCredentialReviewRecord {
   rejectionReason: string | null
 }
 
+export interface TutorVerificationSummary {
+  status: TutorProfileRecord['verificationStatus']
+  hasTitleDocument: boolean
+  hasLicenseDocument: boolean
+  rejectionReason: string | null
+}
+
 export interface TutorProfileUpdate {
   biography: string
   subjects: string[]
@@ -263,13 +270,39 @@ export async function listTutorClassModes(userId: string): Promise<TutorClassMod
   return modes
 }
 
+export async function getTutorVerificationSummary(
+  userId: string,
+): Promise<TutorVerificationSummary> {
+  const { data, error } = await getSupabaseClient()
+    .from('tutor_profiles')
+    .select('verification_status, title_document_path, license_document_path, verification_rejection_reason')
+    .eq('user_id', userId)
+    .single()
+  throwOnError(error, 'No se pudo consultar el estado de verificación del tutor')
+  if (!data) throw new Error('No se encontró el expediente del tutor.')
+  if (
+    data.verification_status !== 'pending' &&
+    data.verification_status !== 'in_review' &&
+    data.verification_status !== 'verified' &&
+    data.verification_status !== 'rejected'
+  ) {
+    throw new Error('Supabase devolvió un estado de verificación no reconocido.')
+  }
+  return {
+    status: data.verification_status,
+    hasTitleDocument: Boolean(data.title_document_path),
+    hasLicenseDocument: Boolean(data.license_document_path),
+    rejectionReason: data.verification_rejection_reason,
+  }
+}
+
 export async function listTutorCredentialReviews(): Promise<TutorCredentialReviewRecord[]> {
   const { data, error } = await getSupabaseClient()
     .from('tutor_profiles')
     .select(
       'user_id, subjects, education_level, title_document_path, license_document_path, verification_status, credential_submitted_at, verification_reviewed_at, verification_rejection_reason, profiles!inner(full_name, avatar_path)',
     )
-    .or('title_document_path.not.is.null,license_document_path.not.is.null')
+    .or('title_document_path.not.is.null,license_document_path.not.is.null,verification_status.eq.pending')
     .order('credential_submitted_at', { ascending: true })
   throwOnError(error, 'No se pudieron cargar los expedientes de tutores')
 

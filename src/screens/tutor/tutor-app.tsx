@@ -23,7 +23,12 @@ import type {
 import { logout, register, requestPasswordReset } from '../../services/auth'
 import { cancelFutureSeriesSessions } from '../../services/reservas'
 import { getPendingTutorPhoto, removePendingTutorPhoto } from '../../services/pending-tutor-photo'
-import { listTutorClassModes, uploadTutorProfilePhoto } from '../../services/perfiles'
+import {
+  getTutorVerificationSummary,
+  listTutorClassModes,
+  uploadTutorProfilePhoto,
+  type TutorVerificationSummary,
+} from '../../services/perfiles'
 import {
   deleteTutorWeeklyAvailability,
   cancelClassBooking,
@@ -116,6 +121,9 @@ export function TutorApp({
   const [weeklyAvailability, setWeeklyAvailability] = useState<TutorWeeklyAvailability[]>([])
   const [tutorClassModes, setTutorClassModes] = useState<ClassMode[]>([])
   const [classModesError, setClassModesError] = useState<string | null>(null)
+  const [verificationSummary, setVerificationSummary] = useState<TutorVerificationSummary | null>(null)
+  const [verificationLoading, setVerificationLoading] = useState(false)
+  const [verificationError, setVerificationError] = useState<string | null>(null)
   const [bookings, setBookings] = useState<ClassBookingRecord[]>([])
   const [bookingsLoading, setBookingsLoading] = useState(true)
   const [availabilityLoading, setAvailabilityLoading] = useState(true)
@@ -216,6 +224,30 @@ export function TutorApp({
             error instanceof Error ? error.message : 'No se pudieron cargar las modalidades del tutor.',
           )
         }
+      })
+    return () => {
+      active = false
+    }
+  }, [accountId, current])
+
+  useEffect(() => {
+    if (current !== 'home') return
+    let active = true
+    setVerificationLoading(true)
+    setVerificationError(null)
+    void getTutorVerificationSummary(accountId)
+      .then((summary) => {
+        if (active) setVerificationSummary(summary)
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setVerificationError(
+            error instanceof Error ? error.message : 'No se pudo consultar el estado de las credenciales.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setVerificationLoading(false)
       })
     return () => {
       active = false
@@ -525,6 +557,9 @@ export function TutorApp({
             bookingsLoading={bookingsLoading}
             bookingsError={bookingsError}
             fullName={accountName}
+            verificationSummary={verificationSummary}
+            verificationLoading={verificationLoading}
+            verificationError={verificationError}
             onOpenSession={(id) => {
               setActiveSessionId(id)
               setDetailSheet(null)

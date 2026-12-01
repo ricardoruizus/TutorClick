@@ -599,6 +599,9 @@ function VerificationSection() {
     Boolean(selected?.titleDocumentPath && selected.licenseDocumentPath)
   const canDecide =
     selected?.verificationStatus === 'pending' || selected?.verificationStatus === 'in_review'
+  const hasCompleteDocuments =
+    Boolean(selected?.titleDocumentPath && selected.licenseDocumentPath)
+  const canReview = canDecide && hasCompleteDocuments
   const statusLabels: Record<TutorCredentialReviewStatus, ChipKey> = {
     pending: 'Pendiente',
     in_review: 'En revisión',
@@ -688,7 +691,7 @@ function VerificationSection() {
           <ListState
             count={0}
             emptyTitle="Sin expedientes pendientes"
-            emptyDescription="Los documentos aparecerán aquí cuando los Tutores los envíen."
+            emptyDescription="Los perfiles pendientes aparecen aquí, incluso si todavía faltan documentos. Cuando hay expedientes pendientes, revisa que cada Tutor haya cargado su título profesional y cédula."
             loadingLabel="Cargando expedientes"
             className="mt-5 min-h-0 flex-1"
           >
@@ -740,6 +743,11 @@ function VerificationSection() {
                   <p className="mt-1 truncate text-[12px] text-g600">
                     {item.subjects.length > 0 ? item.subjects.join(', ') : 'Sin materias registradas'}
                   </p>
+                  {(!item.titleDocumentPath || !item.licenseDocumentPath) && (
+                    <p className="mt-1 text-[12px] font-semibold text-warn">
+                      Expediente incompleto · faltan documentos
+                    </p>
+                  )}
                   {itemAgeHours !== null && itemCanDecide && (
                     <p className={cx('mt-2 flex items-center gap-1 text-[12px] font-bold', itemAgeHours > 48 ? 'text-err' : 'text-g600')}>
                       <Clock size={13} aria-hidden />{itemAgeHours} h en espera{itemAgeHours > 48 && ' · Supera 48 h'}
@@ -841,14 +849,14 @@ function VerificationSection() {
             </div>
             {!selected.titleDocumentPath || !selected.licenseDocumentPath ? (
               <p className="mt-4 rounded-btn border border-warn bg-warn-bg p-3 text-[12px] font-semibold text-warn">
-                Para aprobar, el Tutor debe enviar ambos documentos.
+                Expediente incompleto. El Tutor debe enviar título profesional y cédula antes de que puedas revisar o decidir.
               </p>
             ) : null}
             <Button
               full
               icon={BadgeCheck}
               className="mt-5"
-              disabled={!canDecide || !allChecked || saving}
+              disabled={!canReview || !allChecked || saving}
               onClick={() => void saveDecision('verified')}
             >
               {saving ? 'Guardando…' : 'Aprobar y otorgar insignia'}
@@ -857,7 +865,7 @@ function VerificationSection() {
               full
               variant="destructive"
               className="mt-2"
-              disabled={!canDecide || saving}
+              disabled={!canReview || saving}
               onClick={() => { setRejecting(true); setReason(''); setReasonError(false) }}
             >
               Rechazar

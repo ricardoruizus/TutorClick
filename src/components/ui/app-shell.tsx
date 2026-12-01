@@ -415,7 +415,10 @@ export function NotificationBell({ onOpenReview }: { onOpenReview?: (userId: str
  * En tablet y computadora ocupa todo el ancho disponible hasta un máximo
  * centrado, sin el marco de teléfono de 390px, sin borde grueso ni esquinas
  * redondeadas. La altura sigue siendo la de la ventana para que las listas
- * con scroll y la navegación inferior sigan funcionando igual.
+ * con scroll y la navegación inferior sigan funcionando igual; en
+ * computadora se descuentan los 3rem del relleno (py-6) del contenedor
+ * exterior para que el marco quepa exacto en la pantalla y la parte de
+ * abajo (por ejemplo, el botón de la reserva) no quede cortada.
  *
  * El encabezado común trae la campana de notificaciones y el interruptor de
  * modo oscuro, visibles en todas las vistas que usan este marco (alumno,
@@ -435,7 +438,7 @@ export function AppShell({
     <div
       aria-label={label}
       className={cx(
-        'relative flex h-dvh w-full flex-col overflow-hidden bg-white',
+        'relative flex h-dvh w-full flex-col overflow-hidden bg-white md:h-[calc(100dvh-3rem)]',
         'md:mx-auto md:max-w-7xl md:border-x md:border-g200',
         className,
       )}

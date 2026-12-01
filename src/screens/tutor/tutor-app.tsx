@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Login, Recover } from '../alumno/auth'
 import { ConversationScreen, MessagesListScreen } from '../../components/ui/messages'
-import { AppShell } from '../../components/ui/app-shell'
 import type { SendMessagePayload } from '../../services/mensajes'
 import { ClassDetailScreen, UnifiedCalendarScreen, type DetailSheetKind } from '../../components/ui/unified-calendar'
 import {
@@ -422,8 +421,7 @@ export function TutorApp({
   }
 
   return (
-    <AppShell label="Aplicación del Tutor">
-      <div key={`${current}-${navStep}`} className={`h-full w-full ${direction === 'forward' ? 'anim-forward' : 'anim-back'}`}>
+    <div key={`${current}-${navStep}`} className={`h-full w-full ${direction === 'forward' ? 'anim-forward' : 'anim-back'}`}>
         {pendingPhotoFeedback && (
           <div
             role={pendingPhotoFeedback.isError ? 'alert' : 'status'}
@@ -654,7 +652,6 @@ export function TutorApp({
             onTabSelect={handleTabSelect}
           />
         )}
-      </div>
-    </AppShell>
+    </div>
   )
 }

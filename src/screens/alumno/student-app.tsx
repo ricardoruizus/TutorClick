@@ -7,7 +7,6 @@ import {
   type SimulatedPaymentMethod,
 } from './checkout'
 import { BottomNav, Button, TopBar, studentNav } from '../../components/ui/ds'
-import { AppShell } from '../../components/ui/app-shell'
 import { ConversationScreen, MessagesListScreen } from '../../components/ui/messages'
 import { TutorProfile, type Profile } from './profile'
 import { DEFAULTS, SearchScreen, type Filters } from './search'
@@ -540,8 +539,7 @@ export function StudentApp({
       : null
 
   return (
-    <AppShell label="Aplicación del Alumno">
-      <div key={`${current}-${navStep}`} className={`h-full w-full ${direction === 'forward' ? 'anim-forward' : 'anim-back'}`}>
+    <div key={`${current}-${navStep}`} className={`h-full w-full ${direction === 'forward' ? 'anim-forward' : 'anim-back'}`}>
         {current === 'welcome' && <Welcome embedded onLogin={() => push('login')} onRegister={() => push('register-role')} />}
         {current === 'login' && (
           <Login
@@ -845,7 +843,6 @@ export function StudentApp({
             </div>
           </div>
         )}
-      </div>
-    </AppShell>
+    </div>
   )
 }

@@ -72,6 +72,8 @@ El diseño ya es responsive: en celular la app ocupa toda la pantalla como antes
 
 La migración `supabase/migrations/20261206090000_mark_demo_tutors.sql` agrega `profiles.is_demo` y lo incluye en el catálogo público de tutores. Aplícala después de las migraciones existentes que crean y actualizan `list_published_tutors`.
 
+La migración `supabase/migrations/20261207090000_tutor_date_blocks.sql` permite que el Tutor inhabilite fechas específicas desde **Calendario → Mes**. Esas fechas dejan de aceptar nuevas solicitudes y propuestas de reprogramación; las clases ya solicitadas o confirmadas no se cancelan ni cambian. Aplícala una sola vez desde el SQL Editor, después de `20261206090000_mark_demo_tutors.sql`.
+
 No insertes tutores directamente en `auth.users`: las reservas requieren usuarios reales de Supabase Auth. El script `scripts/seed-demo-tutors.mjs` crea de forma idempotente 20 cuentas de tutor mediante Auth Admin, completa sus perfiles, marca sus datos como ejemplos y agrega disponibilidad recurrente reservable. Ejecuta la carga solo en un proyecto de desarrollo o staging:
 
 1. Añade a `.env.local` la clave `SUPABASE_SERVICE_ROLE_KEY` y configura `DEMO_TUTORS_PASSWORD` con una contraseña temporal de al menos 16 caracteres. No uses ni publiques la clave de servicio en Vercel o en variables `VITE_*`.

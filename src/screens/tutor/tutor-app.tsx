@@ -35,12 +35,14 @@ import {
   listClassRescheduleSlots,
   listMyClassBookings,
   listMyClassNotifications,
+  listMyTutorDateBlocks,
   listTutorWeeklyAvailability,
   markClassNotificationRead,
   proposeClassReschedule,
   respondToClassReschedule,
   respondToClassBooking,
   saveTutorWeeklyAvailability,
+  setTutorDateBlock,
 } from '../../services/agenda'
 
 export type TutorRoute =
@@ -118,6 +120,9 @@ export function TutorApp({
   const [detailSheet, setDetailSheet] = useState<DetailSheetKind | null>(null)
   const [activeThreadId, setActiveThreadId] = useState('')
   const [weeklyAvailability, setWeeklyAvailability] = useState<TutorWeeklyAvailability[]>([])
+  const [blockedDates, setBlockedDates] = useState<string[]>([])
+  const [dateBlocksLoading, setDateBlocksLoading] = useState(true)
+  const [dateBlocksError, setDateBlocksError] = useState<string | null>(null)
   const [tutorClassModes, setTutorClassModes] = useState<ClassMode[]>([])
   const [classModesError, setClassModesError] = useState<string | null>(null)
   const [verificationSummary, setVerificationSummary] = useState<TutorVerificationSummary | null>(null)
@@ -210,6 +215,8 @@ export function TutorApp({
   useEffect(() => {
     if (current !== 'calendar') return
     let active = true
+    setDateBlocksLoading(true)
+    setDateBlocksError(null)
     void listTutorClassModes(accountId)
       .then((modes) => {
         if (active) {
@@ -223,6 +230,20 @@ export function TutorApp({
             error instanceof Error ? error.message : 'No se pudieron cargar las modalidades del tutor.',
           )
         }
+      })
+    void listMyTutorDateBlocks()
+      .then((dates) => {
+        if (active) setBlockedDates(dates)
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setDateBlocksError(
+            error instanceof Error ? error.message : 'No se pudieron cargar los días inhabilitados.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setDateBlocksLoading(false)
       })
     return () => {
       active = false
@@ -324,6 +345,16 @@ export function TutorApp({
   async function removeAvailabilitySlot(slotId: string) {
     await deleteTutorWeeklyAvailability(slotId)
     await reloadAvailability()
+  }
+
+  async function updateDateBlock(date: string, isBlocked: boolean) {
+    setDateBlocksError(null)
+    await setTutorDateBlock(date, isBlocked)
+    setBlockedDates((currentDates) => (
+      isBlocked
+        ? [...new Set([...currentDates, date])].sort()
+        : currentDates.filter((currentDate) => currentDate !== date)
+    ))
   }
 
   async function handleBookingResponse(
@@ -497,6 +528,10 @@ export function TutorApp({
             onMarkNotificationRead={handleMarkNotificationRead}
             availabilityLoading={availabilityLoading}
             availabilityError={availabilityError ?? classModesError}
+            blockedDates={blockedDates}
+            dateBlocksLoading={dateBlocksLoading}
+            dateBlocksError={dateBlocksError}
+            onSetDateBlock={updateDateBlock}
             onToggleBlock={onToggleBlock}
             onUpdateBlock={onUpdateBlock}
             onApplyRecurringRule={applyAvailabilityRule}

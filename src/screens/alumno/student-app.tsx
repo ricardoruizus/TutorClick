@@ -27,7 +27,7 @@ import type {
   ConversationThread,
   TutorData,
 } from '../../types'
-import { DEFAULT_STUDENT_PROFILE, formatTimeChip } from '../../data/mock'
+import { DEFAULT_STUDENT_PROFILE, formatMoney, formatTimeChip } from '../../data/mock'
 import { logout, register, requestPasswordReset } from '../../services/auth'
 import type { SendMessagePayload } from '../../services/mensajes'
 import { cancelFutureSeriesSessions as cancelFutureSeries } from '../../services/reservas'
@@ -39,6 +39,7 @@ import {
   listMyClassBookings,
   listMyClassNotifications,
   markClassNotificationRead,
+  reportClassBookingIssue,
   proposeClassReschedule,
   requestTutorClassBooking,
   respondToClassReschedule,
@@ -494,6 +495,7 @@ export function StudentApp({
         subject: requestedBooking.subject,
         mode: requestedBooking.mode,
         location: requestedBooking.place,
+        simulatedPaymentMethod: method,
       })
       setReservationId(id)
       setPaymentMethod(method)
@@ -649,6 +651,9 @@ export function StudentApp({
             )}
             onCompleteBooking={(bookingId) => handleClassLifecycleAction(
               () => completeClassBooking(bookingId),
+            )}
+            onReportIssue={(input) => handleClassLifecycleAction(
+              () => reportClassBookingIssue(input),
             )}
             onOpenSession={(id, sh) => openSessionDetail(id, sh ?? null)}
             onBookAgain={(id) => selectTutor(id, 'booking')}
@@ -815,8 +820,8 @@ export function StudentApp({
               <div>
                 <h1 className="text-[22px] font-bold">Solicitud enviada</h1>
                 <p className="mt-2 text-[14px] text-g700">
-                  Tu clase con {tutor.name} está pendiente de confirmación. El método seleccionado fue{' '}
-                  {paymentMethod === 'card' ? 'tarjeta' : 'transferencia'} (simulada); no se realizó ningún cobro.
+                  La simulación de pago por {formatMoney(tutor.rate + Math.round(tutor.rate * 10) / 100)} MXN está registrada como retenida mientras {tutor.name} responde.
+                  {' '}Método: {paymentMethod === 'card' ? 'tarjeta' : 'transferencia'} simulado. No se realizó ningún cargo ni transferencia.
                 </p>
               </div>
               <div className="w-full rounded-card border border-g200 bg-white p-4 text-left">

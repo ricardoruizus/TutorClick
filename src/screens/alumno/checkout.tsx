@@ -32,10 +32,11 @@ import {
   formatMoney,
   formatTimeRange,
 } from '../../data/mock'
-import type { ClassMode, SavedPaymentState, TutorData } from '../../types'
+import type { ClassMode, SavedPaymentState, SimulatedPaymentMethod, TutorData } from '../../types'
 import type { BookingSelection } from './booking'
 
 export { DEFAULT_PAYMENT_STATE, type SavedPaymentState }
+export type { SimulatedPaymentMethod }
 
 const cx = (...values: (string | false | undefined)[]) => values.filter(Boolean).join(' ')
 const DEFAULT_TUTOR = TUTOR_CATALOG[0]
@@ -241,7 +242,7 @@ export function EscrowBanner() {
     >
       <Lock size={20} className="mt-0.5 shrink-0" aria-hidden />
       <div>
-        <p className="font-bold">Pagas ahora; el tutor recibe el pago 48 h después de la clase</p>
+        <p className="font-bold">Flujo de pago de demostración: no se realiza ningún cargo ni transferencia real.</p>
       </div>
     </div>
   )
@@ -815,8 +816,6 @@ export function CheckoutScreen({
   )
 }
 
-export type SimulatedPaymentMethod = 'card' | 'transfer'
-
 function formatReservationDate(startsAt: string) {
   return new Intl.DateTimeFormat('es-MX', {
     weekday: 'long',
@@ -883,7 +882,10 @@ export function ReservationCheckoutScreen({
           </p>
           {selection.place && <p className="mt-1 text-[14px] text-g600">{selection.place}</p>}
           <p className="mt-3 border-t border-g200 pt-3 font-semibold">
-            Monto de referencia: {formatMoney(tutor.rate)} por hora
+            Tarifa: {formatMoney(tutor.rate)} · Servicio (10 %): {formatMoney(Math.round(tutor.rate * 10) / 100)}
+          </p>
+          <p className="mt-1 font-bold">
+            Total simulado: {formatMoney(tutor.rate + Math.round(tutor.rate * 10) / 100)}
           </p>
         </section>
 
@@ -932,7 +934,7 @@ export function ReservationCheckoutScreen({
               Método seleccionado: {method === 'card' ? 'Tarjeta (simulada)' : 'Transferencia (simulada)'}.
             </p>
             <p className="mt-1 text-[14px] text-g600">
-              Al confirmar, se enviará la solicitud al Tutor. Esta demostración no procesa pagos.
+              Al confirmar, se registrará este método y monto como pago simulado retenido mientras el Tutor responde. No habrá cargo ni transferencia real.
             </p>
             {error && (
               <p role="alert" className="mt-3 rounded-btn border border-err bg-err-bg p-3 text-[14px] font-semibold text-err">

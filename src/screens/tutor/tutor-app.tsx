@@ -37,6 +37,7 @@ import {
   listMyClassNotifications,
   listTutorWeeklyAvailability,
   markClassNotificationRead,
+  reportClassBookingIssue,
   proposeClassReschedule,
   respondToClassReschedule,
   respondToClassBooking,
@@ -514,6 +515,9 @@ export function TutorApp({
             )}
             onCompleteBooking={(bookingId) => handleClassLifecycleAction(
               () => completeClassBooking(bookingId),
+            )}
+            onReportIssue={(input) => handleClassLifecycleAction(
+              () => reportClassBookingIssue(input),
             )}
             onOpenSession={(id, sh) => {
               setActiveSessionId(id)

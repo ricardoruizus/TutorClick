@@ -208,6 +208,7 @@ function BookingRequestsSection({
   onProposeReschedule,
   onRespondToReschedule,
   onComplete,
+  onReportIssue,
 }: {
   role: UserRole
   bookings: ClassBookingRecord[]
@@ -227,16 +228,20 @@ function BookingRequestsSection({
   }) => Promise<void>
   onRespondToReschedule?: (bookingId: string, response: 'accept' | 'reject') => Promise<void>
   onComplete?: (bookingId: string) => Promise<void>
+  onReportIssue?: (input: { bookingId: string; reason: string; description: string }) => Promise<void>
 }) {
   const [busyBookingId, setBusyBookingId] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
   const [cancellingBookingId, setCancellingBookingId] = useState('')
   const [cancellationReason, setCancellationReason] = useState('')
   const [reschedulingBookingId, setReschedulingBookingId] = useState('')
+  const [reportingBookingId, setReportingBookingId] = useState('')
   const [rescheduleSlots, setRescheduleSlots] = useState<AvailableClassSlot[]>([])
   const [rescheduleLoading, setRescheduleLoading] = useState(false)
   const [selectedRescheduleSlot, setSelectedRescheduleSlot] = useState('')
   const [reschedulePlace, setReschedulePlace] = useState(MEETING_PLACES[0])
+  const [reportReason, setReportReason] = useState('No se presentó el Tutor')
+  const [reportDescription, setReportDescription] = useState('')
 
   if (bookings.length === 0 && !error) return null
 
@@ -347,7 +352,28 @@ function BookingRequestsSection({
           const canReschedule = booking.status === 'confirmed' && hasCancellationWindow
           const canComplete = role === 'tutor'
             && booking.status === 'confirmed'
+            && !booking.disputeReason
             && Date.parse(booking.endsAt) <= Date.now()
+          const canReportIssue = !booking.disputeReason &&
+            (booking.status === 'confirmed' || booking.status === 'completed') &&
+            Date.now() >= Date.parse(booking.startsAt) + 15 * 60 * 1000 &&
+            Date.now() <= Date.parse(booking.endsAt) + 48 * 60 * 60 * 1000
+          const paymentStatus = booking.disputeResolution === 'released'
+            ? 'Liberado'
+            : booking.disputeResolution === 'refunded'
+              ? 'Reembolsado'
+              : booking.disputeReason
+                ? 'En disputa'
+            : booking.status === 'completed'
+              ? 'Liberado'
+              : booking.status === 'rejected' || booking.status === 'cancelled'
+                ? 'Reembolsado'
+                : 'Retenido'
+          const simulatedMethod = booking.simulatedPaymentMethod === 'card'
+            ? 'Tarjeta simulada'
+            : booking.simulatedPaymentMethod === 'transfer'
+              ? 'Transferencia simulada'
+              : 'Método no registrado'
           const isRescheduleProposer = booking.rescheduleProposedBy === (
             role === 'tutor' ? booking.tutorUserId : booking.studentUserId
           )
@@ -378,6 +404,81 @@ function BookingRequestsSection({
               {booking.location && <p className="mt-1 text-[13px] text-g600">{booking.location}</p>}
               {booking.mode === 'En línea' && booking.status === 'confirmed' && (
                 <p className="mt-1 text-[13px] text-g600">El enlace de la clase se coordinará por mensajes.</p>
+              )}
+              {booking.simulatedTotalMxn !== null && (
+                <p className="mt-2 text-[12px] text-g700">
+                  Pago simulado: {formatMoney(booking.simulatedTotalMxn)} · {simulatedMethod} · {paymentStatus}
+                </p>
+              )}
+              {booking.disputeReason && (
+                <p className="mt-2 rounded-btn border border-warn bg-warn-bg p-3 text-[12px] text-warn">
+                  <strong>
+                    {booking.disputeResolution === 'released'
+                      ? 'Reporte resuelto por Admin: liberación simulada.'
+                      : booking.disputeResolution === 'refunded'
+                        ? 'Reporte resuelto por Admin: reembolso simulado.'
+                        : 'Reporte en revisión.'}{' '}
+                    {booking.disputeReason}.
+                  </strong>{' '}
+                  {booking.disputeDescription}
+                  {!booking.disputeResolution && ' El pago simulado permanece en disputa.'}
+                </p>
+              )}
+              {canReportIssue && (
+                <div className="mt-3">
+                  {reportingBookingId === booking.id ? (
+                    <div className="space-y-2 rounded-btn border border-g200 p-3">
+                      <p className="text-[12px] text-g600">El pago de demostración quedará en disputa para revisión. No se moverá dinero real.</p>
+                      <label className="block text-[12px] font-semibold" htmlFor={`report-reason-${booking.id}`}>Motivo</label>
+                      <select
+                        id={`report-reason-${booking.id}`}
+                        value={reportReason}
+                        onChange={(event) => setReportReason(event.target.value)}
+                        className="min-h-11 w-full rounded-btn border border-g300 bg-white px-2 text-[13px]"
+                      >
+                        {['No se presentó el Tutor', 'No se presentó el Alumno', 'Clase incompleta', 'Cobro incorrecto', 'Conducta inapropiada', 'Otro'].map((reason) => (
+                          <option key={reason}>{reason}</option>
+                        ))}
+                      </select>
+                      <label className="block text-[12px] font-semibold" htmlFor={`report-description-${booking.id}`}>Descripción</label>
+                      <textarea
+                        id={`report-description-${booking.id}`}
+                        maxLength={1500}
+                        rows={3}
+                        value={reportDescription}
+                        onChange={(event) => setReportDescription(event.target.value)}
+                        className="w-full rounded-btn border border-g300 p-2 text-[13px]"
+                        placeholder="Describe brevemente el problema."
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          variant="destructive"
+                          disabled={!reportDescription.trim() || busyBookingId === booking.id || !onReportIssue}
+                          loading={busyBookingId === booking.id}
+                          onClick={() => onReportIssue && void runBookingAction(booking.id, async () => {
+                            await onReportIssue({ bookingId: booking.id, reason: reportReason, description: reportDescription })
+                            setReportingBookingId('')
+                            setReportDescription('')
+                          })}
+                        >
+                          Enviar reporte
+                        </Button>
+                        <Button variant="secondary" onClick={() => setReportingBookingId('')}>Cancelar</Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      disabled={!onReportIssue}
+                      onClick={() => {
+                        setReportingBookingId(booking.id)
+                        setReportDescription('')
+                      }}
+                    >
+                      Reportar problema
+                    </Button>
+                  )}
+                </div>
               )}
               {booking.status === 'cancelled' && booking.cancellationReason && (
                 <p className="mt-1 text-[13px] text-g600">Motivo: {booking.cancellationReason}</p>
@@ -871,6 +972,7 @@ export function UnifiedCalendarScreen({
   onProposeReschedule,
   onRespondToReschedule,
   onCompleteBooking,
+  onReportIssue,
   onMarkNotificationRead,
   onOpenSession,
   onBookAgain,
@@ -914,6 +1016,7 @@ export function UnifiedCalendarScreen({
   }) => Promise<void>
   onRespondToReschedule?: (bookingId: string, response: 'accept' | 'reject') => Promise<void>
   onCompleteBooking?: (bookingId: string) => Promise<void>
+  onReportIssue?: (input: { bookingId: string; reason: string; description: string }) => Promise<void>
   onMarkNotificationRead?: (notificationId: string) => Promise<void>
   onOpenSession: (sessionId: string, initialSheet?: DetailSheetKind) => void
   onBookAgain?: (tutorId: string) => void
@@ -1378,6 +1481,7 @@ export function UnifiedCalendarScreen({
             onProposeReschedule={onProposeReschedule}
             onRespondToReschedule={onRespondToReschedule}
             onComplete={onCompleteBooking}
+            onReportIssue={onReportIssue}
           />
         )}
         {role === 'tutor' && filter === 'upcoming' && (
@@ -1699,6 +1803,7 @@ export function UnifiedCalendarScreen({
                 onProposeReschedule={onProposeReschedule}
                 onRespondToReschedule={onRespondToReschedule}
                 onComplete={onCompleteBooking}
+                onReportIssue={onReportIssue}
               />
             )}
           </div>
@@ -1821,6 +1926,7 @@ export function UnifiedCalendarScreen({
                       onProposeReschedule={onProposeReschedule}
                       onRespondToReschedule={onRespondToReschedule}
                       onComplete={onCompleteBooking}
+                      onReportIssue={onReportIssue}
                     />
                   )}
                 </>

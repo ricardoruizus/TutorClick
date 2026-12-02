@@ -1,6 +1,11 @@
-import type { ClassBookingStatus, Pago, PaymentStatus } from '../types'
+import type {
+  ClassBookingStatus,
+  DisputeResolution,
+  Pago,
+  PaymentStatus,
+  SimulatedPaymentMethod,
+} from '../types'
 import { getSupabaseClient } from './supabase'
-import { listAdminUsers } from './usuarios'
 
 export function calcStudentTotal(rate: number) {
   const serviceFee = Math.round(rate * 10) / 100
@@ -17,7 +22,14 @@ function throwOnError(error: { message: string } | null, operation: string): voi
   if (error) throw new Error(`${operation}: ${error.message}`)
 }
 
-function toPaymentStatus(status: string): PaymentStatus {
+function toPaymentStatus(
+  status: string,
+  hasDispute: boolean,
+  resolution: DisputeResolution | null,
+): PaymentStatus {
+  if (resolution === 'released') return 'Liberado'
+  if (resolution === 'refunded') return 'Reembolsado'
+  if (hasDispute) return 'En disputa'
   if (status === 'completed') return 'Liberado'
   if (status === 'cancelled' || status === 'rejected') return 'Reembolsado'
   if (
@@ -30,70 +42,103 @@ function toPaymentStatus(status: string): PaymentStatus {
   throw new Error('Supabase devolvió un estado de reserva no reconocido.')
 }
 
-interface ClassBookingPaymentRow {
+interface AdminSimulatedPaymentRow {
   id: string
-  tutor_user_id: string
-  student_user_id: string
+  student_name: string
+  tutor_name: string
   subject: string
   starts_at: string
-  status: string
+  ends_at: string
+  booking_status: string
+  simulated_payment_method: string | null
+  hourly_rate_mxn: number | string
+  service_fee_mxn: number | string
+  simulated_total_mxn: number | string
+  tutor_commission_mxn: number | string
+  tutor_net_mxn: number | string
+  dispute_reason: string | null
+  dispute_description: string | null
+  dispute_reporter_name: string | null
+  dispute_opened_at: string | null
+  dispute_resolution: string | null
+  dispute_resolved_at: string | null
+  dispute_resolved_by_name: string | null
+}
+
+function toNumber(value: number | string): number {
+  const result = Number(value)
+  if (!Number.isFinite(result) || result < 0) {
+    throw new Error('Supabase devolvió un monto de pago simulado no válido.')
+  }
+  return result
 }
 
 /**
- * Registro de pagos del administrador, calculado con datos reales de Supabase.
- *
- * No existe una tabla de pagos ni una pasarela conectada: cada pago se deriva
- * de una reserva de clase (`class_bookings`) y de la tarifa por hora vigente
- * del tutor. El total que paga el alumno es la tarifa + 10 % de servicio y la
- * comisión del tutor es el 15 % de la tarifa (ver `calcStudentTotal` y
- * `calcTutorNet`). Una reserva completada es un pago liberado; una cancelada
- * o rechazada es un reembolso; el resto queda retenido.
- *
- * Limitación conocida: las políticas RLS de `class_bookings` solo permiten
- * leer las reservas a sus participantes, así que hoy un administrador recibe
- * una lista vacía aunque existan reservas. Para que el registro muestre las
- * reservas reales hace falta una función `security definer` de administrador
- * (por ejemplo `list_admin_bookings`) en una migración nueva; esta función ya
- * usa la tabla real, así que empezará a devolver pagos en cuanto ese acceso
- * exista. Las reservas cuyo tutor no tiene tarifa registrada no generan pago
- * porque su monto no se puede calcular.
+ * Reads demonstration-only payment records. A security-definer RPC verifies
+ * the Admin role and returns bookings without exposing participant data through
+ * the participant-only class_bookings RLS policy. No real payment is processed.
  */
 export async function listAdminPayments(): Promise<Pago[]> {
-  const [bookingsResult, users] = await Promise.all([
-    getSupabaseClient()
-      .from('class_bookings')
-      .select('id, tutor_user_id, student_user_id, subject, starts_at, status')
-      .order('starts_at', { ascending: false }),
-    listAdminUsers(),
-  ])
-  throwOnError(bookingsResult.error, 'No se pudieron cargar los pagos')
+  const { data, error } = await getSupabaseClient().rpc('list_admin_simulated_payments')
+  throwOnError(error, 'No se pudieron cargar los pagos simulados')
 
-  const rows: ClassBookingPaymentRow[] = bookingsResult.data ?? []
-  const usersById = new Map(users.map((user) => [user.id, user]))
-  const payments: Pago[] = []
+  const rows: AdminSimulatedPaymentRow[] = data ?? []
+  return rows.map((row) => {
+    if (
+      row.simulated_payment_method !== null &&
+      row.simulated_payment_method !== 'card' &&
+      row.simulated_payment_method !== 'transfer'
+    ) {
+      throw new Error('Supabase devolvió un método de pago simulado no reconocido.')
+    }
+    if (
+      row.dispute_resolution !== null &&
+      row.dispute_resolution !== 'released' &&
+      row.dispute_resolution !== 'refunded'
+    ) {
+      throw new Error('Supabase devolvió una resolución de disputa no reconocida.')
+    }
+    if (
+      row.booking_status !== 'pending_confirmation' &&
+      row.booking_status !== 'confirmed' &&
+      row.booking_status !== 'rejected' &&
+      row.booking_status !== 'cancelled' &&
+      row.booking_status !== 'reschedule_pending' &&
+      row.booking_status !== 'completed'
+    ) {
+      throw new Error('Supabase devolvió un estado de reserva no reconocido.')
+    }
 
-  for (const row of rows) {
-    const tutor = usersById.get(row.tutor_user_id)
-    if (!tutor || tutor.hourlyRateMxn === null) continue
-    const student = usersById.get(row.student_user_id)
-    const studentTotal = calcStudentTotal(tutor.hourlyRateMxn)
-    const tutorCalc = calcTutorNet(tutor.hourlyRateMxn)
-    payments.push({
+    const method = row.simulated_payment_method as SimulatedPaymentMethod | null
+    const hasDispute = row.dispute_reason !== null
+    const disputeResolution = row.dispute_resolution as DisputeResolution | null
+    return {
       id: row.id,
       reservationId: row.id,
-      studentName: student?.name ?? 'Alumno sin nombre registrado',
-      tutorName: tutor.name,
-      amountMxn: studentTotal.total,
-      serviceFeeMxn: studentTotal.serviceFee,
-      tutorCommissionMxn: tutorCalc.commission,
-      tutorNetMxn: tutorCalc.net,
-      status: toPaymentStatus(row.status),
-      bookingStatus: row.status as ClassBookingStatus,
-      cardUsed: 'Sin tarjeta registrada',
+      studentName: row.student_name,
+      tutorName: row.tutor_name,
+      amountMxn: toNumber(row.simulated_total_mxn),
+      serviceFeeMxn: toNumber(row.service_fee_mxn),
+      tutorCommissionMxn: toNumber(row.tutor_commission_mxn),
+      tutorNetMxn: toNumber(row.tutor_net_mxn),
+      status: toPaymentStatus(row.booking_status, hasDispute, disputeResolution),
+      bookingStatus: row.booking_status as ClassBookingStatus,
+      cardUsed: method === 'card'
+        ? 'Tarjeta simulada'
+        : method === 'transfer'
+          ? 'Transferencia simulada'
+          : 'Método no registrado (reserva anterior)',
+      simulatedPaymentMethod: method,
       subject: row.subject,
       startsAt: row.starts_at,
-    })
-  }
-
-  return payments
+      endsAt: row.ends_at,
+      disputeReason: row.dispute_reason,
+      disputeDescription: row.dispute_description,
+      disputeReporterName: row.dispute_reporter_name,
+      disputeOpenedAt: row.dispute_opened_at,
+      disputeResolution,
+      disputeResolvedAt: row.dispute_resolved_at,
+      disputeResolvedByName: row.dispute_resolved_by_name,
+    }
+  })
 }

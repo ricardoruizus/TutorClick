@@ -15,6 +15,8 @@ export type ClassStatus =
   | 'En disputa'
 
 export type PaymentStatus = 'Retenido' | 'Liberado' | 'Reembolsado' | 'En disputa'
+export type SimulatedPaymentMethod = 'card' | 'transfer'
+export type DisputeResolution = 'released' | 'refunded'
 
 /* -------------------- Modelos de dominio principales -------------------- */
 
@@ -145,13 +147,23 @@ export interface Pago {
   tutorNetMxn: number
   status: PaymentStatus
   cardUsed: string
+  simulatedPaymentMethod?: SimulatedPaymentMethod | null
   seriesNote?: string
   /** Materia de la clase reservada (origen: class_bookings.subject). */
   subject?: string
   /** Fecha y hora de inicio de la clase reservada (origen: class_bookings.starts_at). */
   startsAt?: string
+  /** Fecha y hora de término de la clase (origen: class_bookings.ends_at). */
+  endsAt?: string
   /** Estado real de la reserva en Supabase (origen: class_bookings.status). */
   bookingStatus?: ClassBookingStatus
+  disputeReason?: string | null
+  disputeDescription?: string | null
+  disputeReporterName?: string | null
+  disputeOpenedAt?: string | null
+  disputeResolution?: DisputeResolution | null
+  disputeResolvedAt?: string | null
+  disputeResolvedByName?: string | null
 }
 
 export interface Disputa {
@@ -283,6 +295,18 @@ export interface ClassBookingRecord {
   proposedStartsAt: string | null
   proposedMode: ClassMode | null
   proposedLocation: string | null
+  simulatedPaymentMethod: SimulatedPaymentMethod | null
+  hourlyRateMxnAtBooking: number | null
+  serviceFeeMxnAtBooking: number | null
+  simulatedTotalMxn: number | null
+  tutorCommissionMxnAtBooking: number | null
+  tutorNetMxnAtBooking: number | null
+  disputeReason: string | null
+  disputeDescription: string | null
+  disputeReportedBy: string | null
+  disputeOpenedAt: string | null
+  disputeResolution: DisputeResolution | null
+  disputeResolvedAt: string | null
 }
 
 export interface ClassNotificationRecord {

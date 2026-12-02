@@ -4,6 +4,8 @@ import type {
   ClassBookingRecord,
   ClassMode,
   ClassNotificationRecord,
+  SimulatedPaymentMethod,
+  DisputeResolution,
   TutorWeeklyAvailability,
 } from '../types'
 
@@ -49,6 +51,18 @@ interface ClassBookingRow {
   proposed_starts_at: string | null
   proposed_mode: string | null
   proposed_location: string | null
+  simulated_payment_method: string | null
+  hourly_rate_mxn_at_booking: number | string | null
+  service_fee_mxn_at_booking: number | string | null
+  simulated_total_mxn: number | string | null
+  tutor_commission_mxn_at_booking: number | string | null
+  tutor_net_mxn_at_booking: number | string | null
+  dispute_reason: string | null
+  dispute_description: string | null
+  dispute_reported_by: string | null
+  dispute_opened_at: string | null
+  dispute_resolution: string | null
+  dispute_resolved_at: string | null
 }
 
 interface ClassNotificationRow {
@@ -67,6 +81,10 @@ function throwOnError(error: { message: string } | null, operation: string): voi
 
 function isClassMode(mode: string): mode is ClassMode {
   return mode === 'Presencial' || mode === 'En línea'
+}
+
+function isDisputeResolution(value: string): value is DisputeResolution {
+  return value === 'released' || value === 'refunded'
 }
 
 function toBookingStatus(status: string): ClassBookingRecord['status'] {
@@ -90,6 +108,15 @@ function toClassBooking(row: ClassBookingRow): ClassBookingRecord {
   if (row.proposed_mode !== null && !isClassMode(row.proposed_mode)) {
     throw new Error('Supabase devolvió una modalidad de reprogramación no reconocida.')
   }
+  if (row.simulated_payment_method !== null &&
+    row.simulated_payment_method !== 'card' &&
+    row.simulated_payment_method !== 'transfer') {
+    throw new Error('Supabase devolvió un método de pago simulado no reconocido.')
+  }
+  if (row.dispute_resolution !== null && !isDisputeResolution(row.dispute_resolution)) {
+    throw new Error('Supabase devolvió una resolución de disputa no reconocida.')
+  }
+  const toAmount = (value: number | string | null) => value === null ? null : Number(value)
   return {
     id: row.id,
     tutorUserId: row.tutor_user_id,
@@ -108,6 +135,18 @@ function toClassBooking(row: ClassBookingRow): ClassBookingRecord {
     proposedStartsAt: row.proposed_starts_at,
     proposedMode: row.proposed_mode,
     proposedLocation: row.proposed_location,
+    simulatedPaymentMethod: row.simulated_payment_method,
+    hourlyRateMxnAtBooking: toAmount(row.hourly_rate_mxn_at_booking),
+    serviceFeeMxnAtBooking: toAmount(row.service_fee_mxn_at_booking),
+    simulatedTotalMxn: toAmount(row.simulated_total_mxn),
+    tutorCommissionMxnAtBooking: toAmount(row.tutor_commission_mxn_at_booking),
+    tutorNetMxnAtBooking: toAmount(row.tutor_net_mxn_at_booking),
+    disputeReason: row.dispute_reason,
+    disputeDescription: row.dispute_description,
+    disputeReportedBy: row.dispute_reported_by,
+    disputeOpenedAt: row.dispute_opened_at,
+    disputeResolution: row.dispute_resolution,
+    disputeResolvedAt: row.dispute_resolved_at,
   }
 }
 
@@ -195,6 +234,7 @@ export async function requestTutorClassBooking(input: {
   subject: string
   mode: ClassMode
   location: string | null
+  simulatedPaymentMethod: SimulatedPaymentMethod
 }): Promise<string> {
   const { data, error } = await getSupabaseClient().rpc('request_class_booking', {
     p_tutor_user_id: input.tutorUserId,
@@ -202,12 +242,37 @@ export async function requestTutorClassBooking(input: {
     p_subject: input.subject,
     p_mode: input.mode,
     p_location: input.location,
+    p_simulated_payment_method: input.simulatedPaymentMethod,
   })
   throwOnError(error, 'No se pudo enviar la solicitud de reserva')
   if (typeof data !== 'string' || data.length === 0) {
     throw new Error('Supabase no devolvió el identificador de la solicitud.')
   }
   return data
+}
+
+export async function reportClassBookingIssue(input: {
+  bookingId: string
+  reason: string
+  description: string
+}): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('report_class_booking_issue', {
+    p_booking_id: input.bookingId,
+    p_reason: input.reason,
+    p_description: input.description.trim(),
+  })
+  throwOnError(error, 'No se pudo enviar el reporte de la clase')
+}
+
+export async function resolveClassBookingDispute(input: {
+  bookingId: string
+  resolution: DisputeResolution
+}): Promise<void> {
+  const { error } = await getSupabaseClient().rpc('resolve_class_booking_dispute', {
+    p_booking_id: input.bookingId,
+    p_resolution: input.resolution,
+  })
+  throwOnError(error, 'No se pudo resolver el reporte de la clase')
 }
 
 export async function listMyClassBookings(): Promise<ClassBookingRecord[]> {

@@ -65,6 +65,7 @@ import {
 } from '../../services/auth'
 import { listAdminUsers, setAdminUserSuspension } from '../../services/usuarios'
 import { listAdminPayments } from '../../services/pagos'
+import { resolveClassBookingDispute } from '../../services/agenda'
 import { getSupabaseClient } from '../../services/supabase'
 
 const cx = (...values: (string | false | undefined)[]) => values.filter(Boolean).join(' ')
@@ -1144,6 +1145,17 @@ function ModerationSection() {
 function PaymentsSection() {
   const { payments, loading, loadError, refresh } = useAdminOverview()
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [resolvingDisputeId, setResolvingDisputeId] = useState<string | null>(null)
+  const [resolutionError, setResolutionError] = useState<string | null>(null)
+  const [confirmation, setConfirmation] = useState<{
+    paymentId: string
+    resolution: 'released' | 'refunded'
+  } | null>(null)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const todayKey = meridaDayKey(new Date())
   const volumeToday = payments
     .filter((payment) => payment.startsAt && meridaDayKey(new Date(payment.startsAt)) === todayKey)
@@ -1153,12 +1165,36 @@ function PaymentsSection() {
   const refunded = payments.filter((payment) => payment.status === 'Reembolsado')
   const refundedMxn = refunded.reduce((sum, payment) => sum + payment.amountMxn, 0)
   const openDisputes = payments.filter((payment) => payment.status === 'En disputa')
+  const resolvedDisputes = payments.filter(
+    (payment) => payment.disputeReason && payment.disputeResolution,
+  )
   const selected = payments.find((payment) => payment.id === selectedId) ?? null
+
+  async function applyDisputeResolution() {
+    if (!confirmation) return
+    const request = confirmation
+    setResolvingDisputeId(request.paymentId)
+    setResolutionError(null)
+    try {
+      await resolveClassBookingDispute({
+        bookingId: request.paymentId,
+        resolution: request.resolution,
+      })
+      setConfirmation(null)
+      refresh()
+    } catch (error) {
+      setResolutionError(error instanceof Error
+        ? error.message
+        : 'No se pudo resolver el reporte de la clase.')
+    } finally {
+      setResolvingDisputeId(null)
+    }
+  }
 
   return (
     <div>
-      <div><h1 className="text-[28px] font-bold">Pagos y disputas</h1><p className="text-g600">Pagos derivados de las reservas de clase registradas en Supabase.</p></div>
-      {loading && <p role="status" className="mt-3 text-g600">Cargando pagos…</p>}
+      <div><h1 className="text-[28px] font-bold">Pagos y disputas</h1><p className="text-g600">Registro simulado de reservas y reportes. No se procesan cobros ni transferencias reales.</p></div>
+      {loading && <p role="status" className="mt-3 text-g600">Cargando pagos simulados…</p>}
       {loadError && (
         <div className="mt-3 rounded-card border border-err bg-err-bg p-4 text-err">
           <p role="alert" className="font-semibold">{loadError}</p>
@@ -1166,10 +1202,10 @@ function PaymentsSection() {
         </div>
       )}
       <section className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Volumen hoy" value={formatMoney(volumeToday)} detail={payments.length === 0 ? 'Sin operaciones registradas' : 'Total de las reservas de hoy'} icon={CircleDollarSign} />
-        <KpiCard label="Fondos retenidos" value={formatMoney(retainedMxn)} detail={retained.length === 0 ? 'Sin operaciones registradas' : `${retained.length} pagos retenidos`} icon={Lock} />
-        <KpiCard label="Disputas abiertas" value={String(openDisputes.length)} detail="Sin disputas registradas" icon={AlertTriangle} />
-        <KpiCard label="Reembolsos" value={formatMoney(refundedMxn)} detail={refunded.length === 0 ? 'Sin reembolsos registrados' : `${refunded.length} reservas canceladas o rechazadas`} icon={RotateCcw} />
+        <KpiCard label="Volumen simulado hoy" value={formatMoney(volumeToday)} detail={payments.length === 0 ? 'Sin reservas registradas' : 'Total simulado de las reservas de hoy'} icon={CircleDollarSign} />
+        <KpiCard label="Pagos simulados retenidos" value={formatMoney(retainedMxn)} detail={retained.length === 0 ? 'Sin pagos retenidos' : `${retained.length} pagos en espera de confirmación/completado`} icon={Lock} />
+        <KpiCard label="Disputas abiertas" value={String(openDisputes.length)} detail={openDisputes.length === 0 ? 'Sin reportes abiertos' : 'Pagos simulados en revisión'} icon={AlertTriangle} />
+        <KpiCard label="Reembolsos simulados" value={formatMoney(refundedMxn)} detail={refunded.length === 0 ? 'Sin reservas rechazadas o canceladas' : `${refunded.length} pagos simulados devueltos`} icon={RotateCcw} />
       </section>
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[1.15fr_1fr]">
         {loading ? (
@@ -1178,7 +1214,7 @@ function PaymentsSection() {
           <ListState
             count={payments.length}
             emptyTitle="Sin pagos registrados"
-            emptyDescription="Todavía no hay reservas de clase con cobro calculado. Los pagos aparecen aquí cuando se registra una reserva: el monto se calcula con la tarifa por hora del tutor."
+            emptyDescription="Todavía no hay reservas de clase registradas. Al enviar una solicitud se crea el registro del pago simulado; no se realiza un cobro real."
             loadingLabel="Cargando pagos y disputas"
           >
             <div className="overflow-x-auto">
@@ -1214,16 +1250,21 @@ function PaymentsSection() {
               <dl className="mt-4 grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-2">
                 <div><dt className="text-g600">Alumno</dt><dd className="font-semibold">{selected.studentName}</dd></div>
                 <div><dt className="text-g600">Tutor</dt><dd className="font-semibold">{selected.tutorName}</dd></div>
-                <div><dt className="text-g600">Total cobrado al alumno</dt><dd className="font-semibold">{formatMoney(selected.amountMxn)}</dd></div>
+                <div><dt className="text-g600">Total simulado del Alumno</dt><dd className="font-semibold">{formatMoney(selected.amountMxn)}</dd></div>
                 <div><dt className="text-g600">Cargo por servicio (10 %)</dt><dd className="font-semibold">{formatMoney(selected.serviceFeeMxn)}</dd></div>
                 <div><dt className="text-g600">Comisión del tutor (15 %)</dt><dd className="font-semibold">{formatMoney(selected.tutorCommissionMxn)}</dd></div>
-                <div><dt className="text-g600">Neto para el tutor</dt><dd className="font-semibold">{formatMoney(selected.tutorNetMxn)}</dd></div>
+                <div><dt className="text-g600">Neto simulado para el Tutor</dt><dd className="font-semibold">{formatMoney(selected.tutorNetMxn)}</dd></div>
                 <div><dt className="text-g600">Estado de la reserva</dt><dd className="font-semibold">{selected.bookingStatus ? BOOKING_STATUS_LABELS[selected.bookingStatus] ?? selected.bookingStatus : 'Sin información'}</dd></div>
-                <div><dt className="text-g600">Tarjeta</dt><dd className="font-semibold">{selected.cardUsed}</dd></div>
+                <div><dt className="text-g600">Método</dt><dd className="font-semibold">{selected.cardUsed}</dd></div>
               </dl>
               <p className="mt-4 rounded-btn bg-g50 p-3 text-[12px] text-g600">
-                No hay una pasarela de pago conectada: no existen cargos reales con tarjeta. El monto refleja la tarifa por hora del tutor más el 10 % de servicio.
+                Simulación de flujo solamente. El estado cambia con la reserva: queda retenido mientras espera o está confirmada, se libera al completar la clase y se devuelve si se rechaza o cancela. No hay transacciones de dinero.
               </p>
+              {!selected.simulatedPaymentMethod && (
+                <p className="mt-2 rounded-btn border border-warn bg-warn-bg p-3 text-[12px] text-warn">
+                  Reserva anterior al registro de pagos simulados: el importe es una referencia basada en la tarifa vigente al migrar, no un pago histórico registrado.
+                </p>
+              )}
             </div>
           ) : (
             <p className="grid min-h-48 place-items-center text-center text-g600">
@@ -1234,16 +1275,101 @@ function PaymentsSection() {
       </div>
       <section className="mt-4 rounded-card border border-g200 bg-white p-5 shadow-sm">
         <h2 className="text-[18px] font-bold">Disputas</h2>
+        {resolutionError && (
+          <p role="alert" className="mt-3 rounded-btn border border-err bg-err-bg p-3 text-[13px] font-semibold text-err">
+            {resolutionError}
+          </p>
+        )}
         {openDisputes.length > 0 ? (
           <ul className="mt-3 flex flex-col gap-2">
-            {openDisputes.map((payment) => (
-              <li key={payment.id} className="rounded-btn border border-warn bg-warn-bg p-3 font-semibold text-warn">
-                {payment.subject ?? 'Clase'} · {payment.studentName} con {payment.tutorName} · {formatMoney(payment.amountMxn)}
-              </li>
-            ))}
+            {openDisputes.map((payment) => {
+              const isConfirming = confirmation?.paymentId === payment.id
+              const releaseAvailable = payment.endsAt !== undefined && Date.parse(payment.endsAt) <= now
+              return (
+                <li key={payment.id} className="rounded-btn border border-warn bg-warn-bg p-3 text-warn">
+                  <p className="font-semibold">{payment.subject ?? 'Clase'} · {payment.studentName} con {payment.tutorName} · {formatMoney(payment.amountMxn)}</p>
+                  <p className="mt-1 text-[13px]">{payment.disputeReason}: {payment.disputeDescription}</p>
+                  <p className="mt-1 text-[12px]">Reportado por {payment.disputeReporterName ?? 'Participante'}{payment.disputeOpenedAt ? ` · ${formatBookingDate(payment.disputeOpenedAt)}` : ''}</p>
+                  {isConfirming ? (
+                    <div className="mt-3 rounded-btn border border-warn p-3">
+                      <p className="text-[13px] font-semibold">
+                        {confirmation.resolution === 'released'
+                          ? '¿Confirmas la liberación simulada y marcar la clase como completada?'
+                          : '¿Confirmas el reembolso simulado y cancelar la reserva si aún no se completó?'}
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button
+                          variant={confirmation.resolution === 'refunded' ? 'destructive' : 'primary'}
+                          disabled={resolvingDisputeId === payment.id}
+                          loading={resolvingDisputeId === payment.id}
+                          onClick={() => void applyDisputeResolution()}
+                        >
+                          Confirmar resolución
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          disabled={resolvingDisputeId === payment.id}
+                          onClick={() => setConfirmation(null)}
+                        >
+                          Volver
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button
+                        variant="secondary"
+                        disabled={!releaseAvailable || resolvingDisputeId !== null}
+                        onClick={() => {
+                          setResolutionError(null)
+                          setConfirmation({ paymentId: payment.id, resolution: 'released' })
+                        }}
+                      >
+                        Liberar y completar
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        disabled={resolvingDisputeId !== null}
+                        onClick={() => {
+                          setResolutionError(null)
+                          setConfirmation({ paymentId: payment.id, resolution: 'refunded' })
+                        }}
+                      >
+                        Reembolsar
+                      </Button>
+                    </div>
+                  )}
+                  {!releaseAvailable && (
+                    <p className="mt-2 text-[12px]">
+                      La liberación se habilitará después de la hora de término de la clase.
+                    </p>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         ) : (
-          <p className="mt-3 rounded-btn bg-g50 p-4 text-g600">Sin disputas registradas. No existe un registro de disputas en Supabase.</p>
+          <p className="mt-3 rounded-btn bg-g50 p-4 text-g600">No hay reportes de clase pendientes.</p>
+        )}
+        {resolvedDisputes.length > 0 && (
+          <div className="mt-5">
+            <h3 className="font-semibold">Reportes resueltos</h3>
+            <ul className="mt-3 flex flex-col gap-2">
+              {resolvedDisputes.map((payment) => (
+                <li key={payment.id} className="rounded-btn border border-g200 bg-g50 p-3">
+                  <p className="font-semibold">
+                    {payment.subject ?? 'Clase'} · {payment.studentName} con {payment.tutorName} · {formatMoney(payment.amountMxn)}
+                  </p>
+                  <p className="mt-1 text-[13px]">{payment.disputeReason}: {payment.disputeDescription}</p>
+                  <p className="mt-1 text-[12px] text-g600">
+                    {payment.disputeResolution === 'released' ? 'Liberación simulada' : 'Reembolso simulado'}
+                    {' · '}Resuelto por {payment.disputeResolvedByName ?? 'Admin'}
+                    {payment.disputeResolvedAt ? ` · ${formatBookingDate(payment.disputeResolvedAt)}` : ''}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </section>
     </div>
@@ -1300,7 +1426,7 @@ function CommissionsSection() {
             <dl className="mt-3 flex flex-col gap-3 text-[14px]">
               <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Cargos por servicio (10 %)</dt><dd className="font-bold">{formatMoney(serviceFeesMxn)}</dd></div>
               <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Comisiones retenidas (15 % / 5 %)</dt><dd className="font-bold">{formatMoney(commissionsMxn)}</dd></div>
-              <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Neto pagado a tutores</dt><dd className="font-bold">{formatMoney(tutorNetMxn)}</dd></div>
+              <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Neto simulado para tutores</dt><dd className="font-bold">{formatMoney(tutorNetMxn)}</dd></div>
               <div className="flex items-center justify-between gap-3 rounded-btn bg-g50 p-3"><dt className="font-semibold">Clases completadas</dt><dd className="font-bold">{released.length}</dd></div>
             </dl>
           )}

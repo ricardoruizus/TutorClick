@@ -26,10 +26,6 @@ interface AvailabilityRow {
   mode: string
 }
 
-interface TutorDateBlockRow {
-  blocked_date: string
-}
-
 interface AvailableSlotRow {
   starts_at: string
   mode: string
@@ -173,26 +169,6 @@ export async function deleteTutorWeeklyAvailability(slotId: string): Promise<voi
     .maybeSingle()
   throwOnError(error, 'No se pudo eliminar el horario')
   if (!data) throw new Error('No se encontró el horario para eliminar.')
-}
-
-export async function listMyTutorDateBlocks(): Promise<string[]> {
-  const { data, error } = await getSupabaseClient().rpc('list_my_tutor_date_blocks')
-  throwOnError(error, 'No se pudieron cargar los días inhabilitados')
-
-  const rows: TutorDateBlockRow[] = data ?? []
-  return rows.map((row) => row.blocked_date)
-}
-
-export async function setTutorDateBlock(blockedDate: string, isBlocked: boolean): Promise<void> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(blockedDate)) {
-    throw new Error('La fecha para inhabilitar debe tener el formato AAAA-MM-DD.')
-  }
-
-  const { error } = await getSupabaseClient().rpc('set_my_tutor_date_block', {
-    p_blocked_date: blockedDate,
-    p_is_blocked: isBlocked,
-  })
-  throwOnError(error, 'No se pudo actualizar el día inhabilitado')
 }
 
 export async function listAvailableTutorSlots(

@@ -432,17 +432,6 @@ export function SearchScreen({
 
       {eff === 'list' && (
         <div className="flex-1 overflow-y-auto bg-g50 px-4 py-3">
-          {upcomingBanner && (
-            <button
-              type="button"
-              onClick={upcomingBanner.onClick}
-              className="mb-3 flex min-h-12 w-full items-center gap-2.5 rounded-card border border-info bg-info-bg px-3.5 py-2.5 text-left text-[14px] font-semibold text-info transition-colors duration-200 hover:brightness-95"
-            >
-              <CalendarDays size={18} className="shrink-0" aria-hidden />
-              <span className="flex-1">{upcomingBanner.text}</span>
-              <ChevronRight size={18} className="shrink-0" aria-hidden />
-            </button>
-          )}
           <p className="mb-3 font-semibold" aria-live="polite">{plural(results.length)} en Mérida{n > 0 && <span className="font-normal text-g600"> · {n} {n === 1 ? 'filtro' : 'filtros'}</span>}</p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {results.map((t) => (

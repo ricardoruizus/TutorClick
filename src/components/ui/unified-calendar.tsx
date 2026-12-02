@@ -857,9 +857,6 @@ export function UnifiedCalendarScreen({
   weeklyAvailability = [],
   bookings = [],
   bookingsError,
-  blockedDates = [],
-  dateBlocksLoading = false,
-  dateBlocksError,
   notifications = [],
   notificationsError,
   availabilityLoading = false,
@@ -868,7 +865,6 @@ export function UnifiedCalendarScreen({
   onUpdateBlock,
   onApplyRecurringRule,
   onDeleteAvailability,
-  onSetDateBlock,
   onRespondToBooking,
   onCancelBooking,
   onListRescheduleSlots,
@@ -891,9 +887,6 @@ export function UnifiedCalendarScreen({
   weeklyAvailability?: TutorWeeklyAvailability[]
   bookings?: ClassBookingRecord[]
   bookingsError?: string | null
-  blockedDates?: string[]
-  dateBlocksLoading?: boolean
-  dateBlocksError?: string | null
   notifications?: ClassNotificationRecord[]
   notificationsError?: string | null
   availabilityLoading?: boolean
@@ -907,7 +900,6 @@ export function UnifiedCalendarScreen({
     mode: ClassMode | 'Ambas'
   }) => Promise<void>
   onDeleteAvailability?: (slotId: string) => Promise<void>
-  onSetDateBlock?: (date: string, isBlocked: boolean) => Promise<void>
   onRespondToBooking?: (
     bookingId: string,
     response: Extract<ClassBookingRecord['status'], 'confirmed' | 'rejected'>,
@@ -950,8 +942,6 @@ export function UnifiedCalendarScreen({
   )
   const [scheduleActionError, setScheduleActionError] = useState<string | null>(null)
   const [deletingAvailabilityId, setDeletingAvailabilityId] = useState('')
-  const [dateBlockActionLoading, setDateBlockActionLoading] = useState(false)
-  const [dateBlockActionError, setDateBlockActionError] = useState<string | null>(null)
   const recurrenceModes: (ClassMode | 'Ambas')[] = tutorClassModes.length === 2
     ? [...tutorClassModes, 'Ambas']
     : tutorClassModes
@@ -994,20 +984,6 @@ export function UnifiedCalendarScreen({
       setScheduleActionError(error instanceof Error ? error.message : 'No se pudo eliminar el horario.')
     } finally {
       setDeletingAvailabilityId('')
-    }
-  }
-
-  async function updateSelectedDateBlock() {
-    if (!onSetDateBlock || !canEditSelectedDate) return
-    setDateBlockActionError(null)
-    setDateBlockActionLoading(true)
-    try {
-      await onSetDateBlock(selectedMonthDateKey, !selectedMonthDateBlocked)
-      announceSaved()
-    } catch (error) {
-      setDateBlockActionError(error instanceof Error ? error.message : 'No se pudo actualizar el día.')
-    } finally {
-      setDateBlockActionLoading(false)
     }
   }
 
@@ -1181,7 +1157,9 @@ export function UnifiedCalendarScreen({
   ]
   while (monthCells.length % 7 !== 0) monthCells.push(null)
   const monthDayBookings = filteredBookings.filter((booking) =>
-    calendarDateKey(meridaCalendarDate(booking.startsAt)) === selectedMonthDateKey,
+    calendarDateKey(meridaCalendarDate(booking.startsAt)) === selectedMonthDateKey
+      || (booking.proposedStartsAt !== null
+        && calendarDateKey(meridaCalendarDate(booking.proposedStartsAt)) === selectedMonthDateKey),
   )
   const selectedMonthDate = monthCells.find((day) => day && calendarDateKey(day) === selectedMonthDateKey) ?? monthStart
   const monthDaySessions = filtered.filter(
@@ -1192,12 +1170,6 @@ export function UnifiedCalendarScreen({
   const monthDayBlocks = showTutorBlocks
     ? tutorBlocks.filter((block) => block.day === selectedMonthDate.getUTCDate())
     : []
-  const selectedMonthDateBlocked = role === 'tutor' && blockedDates.includes(selectedMonthDateKey)
-  const todayDateKey = calendarDateKey(meridaCalendarDate(new Date()))
-  const canEditSelectedDate = role === 'tutor'
-    && filter === 'upcoming'
-    && selectedMonthDateKey >= todayDateKey
-    && !!onSetDateBlock
 
   useEffect(() => {
     if (tutorClassModes.length === 1 && ruleMode !== tutorClassModes[0]) {
@@ -1766,9 +1738,16 @@ export function UnifiedCalendarScreen({
                 {monthCells.map((date, index) => {
                   if (!date) return <span key={`empty-${index}`} className="size-11" aria-hidden />
                   const dateKey = calendarDateKey(date)
-                  const dateBlocked = role === 'tutor' && blockedDates.includes(dateKey)
                   const dayBookings = filteredBookings.filter(
-                    (booking) => calendarDateKey(meridaCalendarDate(booking.startsAt)) === dateKey,
+                    (booking) =>
+                      calendarDateKey(meridaCalendarDate(booking.startsAt)) === dateKey
+                      || (booking.proposedStartsAt !== null
+                        && calendarDateKey(meridaCalendarDate(booking.proposedStartsAt)) === dateKey),
+                  )
+                  const daySessions = filtered.filter(
+                    (session) =>
+                      session.day === date.getUTCDate()
+                      && (session.monthLabel ?? 'Noviembre 2026') === formatMonthHeading(monthStart),
                   )
                   const selected = selectedMonthDateKey === dateKey
                   return (
@@ -1777,27 +1756,18 @@ export function UnifiedCalendarScreen({
                       type="button"
                       onClick={() => setSelectedMonthDateKey(dateKey)}
                       aria-pressed={selected}
-                      aria-label={`${formatCalendarDate(date, { day: 'numeric', month: 'long' })}: ${dayBookings.length} reservas${dateBlocked ? ', día inhabilitado para nuevas reservas' : ''}`}
+                      aria-label={`${formatCalendarDate(date, { day: 'numeric', month: 'long' })}${dayBookings.length > 0 || daySessions.length > 0 ? ': tiene clases o reservas' : ': sin clases ni reservas'}`}
                       className={cx(
                         'relative mx-auto flex size-11 flex-col items-center justify-center rounded-full text-[14px] font-semibold',
                         selected
                           ? 'bg-ink text-white'
-                          : dateBlocked
-                            ? 'bg-err-bg text-err hover:bg-err-bg'
-                            : 'text-ink hover:bg-g100',
+                          : 'text-ink hover:bg-g100',
                       )}
                     >
                       <span>{date.getUTCDate()}</span>
-                      {dayBookings.length > 0 && (
+                      {(dayBookings.length > 0 || daySessions.length > 0) && (
                         <span
                           className={cx('mt-0.5 size-1.5 rounded-full', selected ? 'bg-white' : 'bg-ink')}
-                          aria-hidden
-                        />
-                      )}
-                      {dateBlocked && (
-                        <Ban
-                          size={11}
-                          className={cx('absolute right-0.5 top-0.5', selected ? 'text-white' : 'text-err')}
                           aria-hidden
                         />
                       )}
@@ -1819,7 +1789,6 @@ export function UnifiedCalendarScreen({
               {monthDaySessions.length === 0
                 && monthDayBlocks.length === 0
                 && monthDayBookings.length === 0
-                && !selectedMonthDateBlocked
                 && !bookingsError ? (
                 <div className="rounded-card border border-dashed border-g300 bg-white p-5 text-center">
                   <p className="text-g600">Sin actividad registrada en este día.</p>
@@ -1855,35 +1824,6 @@ export function UnifiedCalendarScreen({
                     />
                   )}
                 </>
-              )}
-              {selectedMonthDateBlocked && (
-                <p role="status" className="rounded-btn border border-err bg-err-bg p-3 text-[13px] font-semibold text-err">
-                  Día inhabilitado para nuevas reservas. Las clases ya reservadas siguen vigentes.
-                </p>
-              )}
-              {role === 'tutor' && filter === 'upcoming' && (
-                <section className="rounded-card border border-g200 bg-white p-3">
-                  <p className="mb-3 text-[13px] text-g700">
-                    Inhabilita este día para evitar nuevas solicitudes. Las clases existentes no se cancelan.
-                  </p>
-                  {(dateBlocksError || dateBlockActionError) && (
-                    <p role="alert" className="mb-3 rounded-btn border border-err bg-err-bg p-3 text-[13px] font-semibold text-err">
-                      {dateBlocksError ?? dateBlockActionError}
-                    </p>
-                  )}
-                  {selectedMonthDateKey < todayDateKey && (
-                    <p className="mb-3 text-[12px] text-g600">Solo puedes modificar el día actual o una fecha futura.</p>
-                  )}
-                  <Button
-                    full
-                    variant={selectedMonthDateBlocked ? 'secondary' : 'primary'}
-                    disabled={!canEditSelectedDate || dateBlocksLoading || !!dateBlocksError}
-                    loading={dateBlocksLoading || dateBlockActionLoading}
-                    onClick={() => void updateSelectedDateBlock()}
-                  >
-                    {selectedMonthDateBlocked ? 'Volver a habilitar este día' : 'Inhabilitar este día'}
-                  </Button>
-                </section>
               )}
             </section>
           </div>

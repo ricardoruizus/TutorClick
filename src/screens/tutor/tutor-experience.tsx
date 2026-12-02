@@ -1421,7 +1421,7 @@ export function TutorMoreScreen({
                   )}
                   <div className="min-w-0 flex-1">
                     <h2 className="text-[19px] font-bold">{fullName}</h2>
-                    <p className="truncate text-g600">Tutor · {userId}</p>
+                    <p className="truncate text-g600">Tutor</p>
                   </div>
                   <StatusChip status={verificationLabel} />
                 </div>
@@ -1834,7 +1834,7 @@ export function TutorMoreScreen({
           ) : (
             <span className="grid size-14 shrink-0 place-items-center rounded-full bg-ink text-[16px] font-bold text-white">{fullName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span>
           )}
-          <div className="flex-1"><h1 className="text-[18px] font-bold">{fullName}</h1><p className="truncate text-[12px] text-g600">Tutor · {userId}</p></div>
+          <div className="flex-1"><h1 className="text-[18px] font-bold">{fullName}</h1><p className="truncate text-[12px] text-g600">Tutor</p></div>
           <StatusChip status={verificationLabel} />
         </section>
         <div className="flex flex-col gap-2">

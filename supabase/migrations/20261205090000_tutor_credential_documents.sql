@@ -300,3 +300,5 @@ $$;
 
 revoke all on function public.review_tutor_credentials(uuid, text, text) from public, anon;
 grant execute on function public.review_tutor_credentials(uuid, text, text) to authenticated;
+
+

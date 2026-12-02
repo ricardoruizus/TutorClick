@@ -1157,7 +1157,9 @@ export function UnifiedCalendarScreen({
   ]
   while (monthCells.length % 7 !== 0) monthCells.push(null)
   const monthDayBookings = filteredBookings.filter((booking) =>
-    calendarDateKey(meridaCalendarDate(booking.startsAt)) === selectedMonthDateKey,
+    calendarDateKey(meridaCalendarDate(booking.startsAt)) === selectedMonthDateKey
+      || (booking.proposedStartsAt !== null
+        && calendarDateKey(meridaCalendarDate(booking.proposedStartsAt)) === selectedMonthDateKey),
   )
   const selectedMonthDate = monthCells.find((day) => day && calendarDateKey(day) === selectedMonthDateKey) ?? monthStart
   const monthDaySessions = filtered.filter(
@@ -1737,7 +1739,15 @@ export function UnifiedCalendarScreen({
                   if (!date) return <span key={`empty-${index}`} className="size-11" aria-hidden />
                   const dateKey = calendarDateKey(date)
                   const dayBookings = filteredBookings.filter(
-                    (booking) => calendarDateKey(meridaCalendarDate(booking.startsAt)) === dateKey,
+                    (booking) =>
+                      calendarDateKey(meridaCalendarDate(booking.startsAt)) === dateKey
+                      || (booking.proposedStartsAt !== null
+                        && calendarDateKey(meridaCalendarDate(booking.proposedStartsAt)) === dateKey),
+                  )
+                  const daySessions = filtered.filter(
+                    (session) =>
+                      session.day === date.getUTCDate()
+                      && (session.monthLabel ?? 'Noviembre 2026') === formatMonthHeading(monthStart),
                   )
                   const selected = selectedMonthDateKey === dateKey
                   return (
@@ -1746,14 +1756,16 @@ export function UnifiedCalendarScreen({
                       type="button"
                       onClick={() => setSelectedMonthDateKey(dateKey)}
                       aria-pressed={selected}
-                      aria-label={`${formatCalendarDate(date, { day: 'numeric', month: 'long' })}: ${dayBookings.length} reservas`}
+                      aria-label={`${formatCalendarDate(date, { day: 'numeric', month: 'long' })}${dayBookings.length > 0 || daySessions.length > 0 ? ': tiene clases o reservas' : ': sin clases ni reservas'}`}
                       className={cx(
                         'relative mx-auto flex size-11 flex-col items-center justify-center rounded-full text-[14px] font-semibold',
-                        selected ? 'bg-ink text-white' : 'text-ink hover:bg-g100',
+                        selected
+                          ? 'bg-ink text-white'
+                          : 'text-ink hover:bg-g100',
                       )}
                     >
                       <span>{date.getUTCDate()}</span>
-                      {dayBookings.length > 0 && (
+                      {(dayBookings.length > 0 || daySessions.length > 0) && (
                         <span
                           className={cx('mt-0.5 size-1.5 rounded-full', selected ? 'bg-white' : 'bg-ink')}
                           aria-hidden

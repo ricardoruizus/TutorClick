@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Check,
   ChevronLeft,
+  ChevronRight,
   Clock,
   MapPin,
   Star,
@@ -22,6 +23,12 @@ import type { AvailableClassSlot } from '../../services/agenda'
 const cx = (...values: (string | false | undefined)[]) => values.filter(Boolean).join(' ')
 const DEFAULT_TUTOR = TUTOR_CATALOG[0]
 const MERIDA_TIME_ZONE = 'America/Merida'
+const bookingDateKeyFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: MERIDA_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
 
 export interface BookingSelection {
   startsAt: string
@@ -47,6 +54,14 @@ function formatBookingDate(startsAt: string, options: Intl.DateTimeFormatOptions
     bookingDateFormatters.set(cacheKey, formatter)
   }
   return formatter.format(new Date(startsAt))
+}
+
+function getBookingDateKey(startsAt: string) {
+  const parts = bookingDateKeyFormatter.formatToParts(new Date(startsAt))
+  const year = parts.find((part) => part.type === 'year')?.value
+  const month = parts.find((part) => part.type === 'month')?.value
+  const day = parts.find((part) => part.type === 'day')?.value
+  return `${year}-${month}-${day}`
 }
 
 function getDefaultMockSlots(tutor: TutorData): AvailableClassSlot[] {
@@ -173,6 +188,8 @@ export function BookingScreen({
     [availability, tutor],
   )
   const [selectedKey, setSelectedKey] = useState('')
+  const [selectedDateKey, setSelectedDateKey] = useState('')
+  const [visibleMonthKey, setVisibleMonthKey] = useState('')
   const [selectedSubject, setSelectedSubject] = useState(
     tutor.subjects.length === 1 ? tutor.subjects[0] : '',
   )
@@ -183,6 +200,8 @@ export function BookingScreen({
   )
   useEffect(() => {
     setSelectedKey('')
+    setSelectedDateKey('')
+    setVisibleMonthKey('')
     setSelectedSubject(tutor.subjects.length === 1 ? tutor.subjects[0] : '')
   }, [tutor.id])
   // Antes se reagrupaban todos los slots en cada render (cada toque en un
@@ -191,11 +210,7 @@ export function BookingScreen({
   // recalcula cuando cambia la lista de slots.
   const groupedSlots = useMemo(
     () => slots.reduce<Record<string, AvailableClassSlot[]>>((groups, slot) => {
-      const dateKey = formatBookingDate(slot.startsAt, {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      })
+      const dateKey = getBookingDateKey(slot.startsAt)
       const group = groups[dateKey] ?? []
       group.push(slot)
       groups[dateKey] = group
@@ -203,6 +218,26 @@ export function BookingScreen({
     }, {}),
     [slots],
   )
+  const availableMonths = useMemo(
+    () => [...new Set(Object.keys(groupedSlots).map((dateKey) => dateKey.slice(0, 7)))].sort(),
+    [groupedSlots],
+  )
+  const currentMonthKey = availableMonths[0] ?? getBookingDateKey(new Date().toISOString()).slice(0, 7)
+  const displayedMonthKey = availableMonths.includes(visibleMonthKey) ? visibleMonthKey : currentMonthKey
+  const displayedMonthIndex = availableMonths.indexOf(displayedMonthKey)
+  const [displayedYear, displayedMonth] = displayedMonthKey.split('-').map(Number)
+  const firstWeekday = new Date(Date.UTC(displayedYear, displayedMonth - 1, 1)).getUTCDay()
+  const daysInDisplayedMonth = new Date(Date.UTC(displayedYear, displayedMonth, 0)).getUTCDate()
+  const calendarCells: (number | null)[] = [
+    ...Array.from({ length: firstWeekday }, () => null),
+    ...Array.from({ length: daysInDisplayedMonth }, (_, index) => index + 1),
+  ]
+  while (calendarCells.length % 7 !== 0) calendarCells.push(null)
+  const displayedMonthLabel = formatBookingDate(
+    `${displayedMonthKey}-15T18:00:00.000Z`,
+    { month: 'long', year: 'numeric' },
+  )
+  const selectedDateSlots = selectedDateKey ? groupedSlots[selectedDateKey] ?? [] : []
 
   return (
     <Phone
@@ -280,51 +315,120 @@ export function BookingScreen({
             <p role="status" className="rounded-card border border-g200 bg-white p-4 text-[14px] text-g600">
               Cargando disponibilidad…
             </p>
-          ) : !availabilityError && slots.length === 0 ? (
+          ) : availabilityError ? null : slots.length === 0 ? (
             <p className="rounded-card border border-dashed border-g300 bg-white p-5 text-center text-[14px] text-g600">
               Este Tutor todavía no ha publicado horarios para los próximos 30 días.
             </p>
           ) : (
-            Object.entries(groupedSlots).map(([dateKey, daySlots]) => (
-              <section key={dateKey} className="rounded-card border border-g200 bg-white p-3">
-                <h3 className="mb-2 text-[14px] font-bold capitalize">
-                  {formatBookingDate(daySlots[0].startsAt, {
-                    weekday: 'long',
-                    day: 'numeric',
-                    month: 'long',
-                  })}
-                </h3>
-                <div className="grid grid-cols-2 gap-2">
-                  {daySlots.map((slot) => {
-                    const key = `${slot.startsAt}-${slot.mode}`
-                    const selected = selectedKey === key
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => setSelectedKey(key)}
-                        className={cx(
-                          'flex min-h-14 items-center justify-between gap-2 rounded-btn border-2 px-3 text-left text-[13px] font-semibold',
-                          selected ? 'border-ink bg-ink text-white' : 'border-g300 bg-white text-ink',
-                        )}
-                      >
-                        <span>
-                          <span className="block">
-                            {formatBookingDate(slot.startsAt, { hour: 'numeric', minute: '2-digit' })}
-                          </span>
-                          <span className={cx('flex items-center gap-1 text-[11px]', selected ? 'text-white/80' : 'text-g600')}>
-                            {slot.mode === 'Presencial' ? <MapPin size={12} aria-hidden /> : <Video size={12} aria-hidden />}
-                            {slot.mode}
-                          </span>
+            <section className="rounded-card border border-g200 bg-white p-3" aria-label="Selecciona una fecha">
+              <div className="mb-3 flex items-center justify-between">
+                <button
+                  type="button"
+                  aria-label="Mes disponible anterior"
+                  disabled={displayedMonthIndex <= 0}
+                  onClick={() => setVisibleMonthKey(availableMonths[displayedMonthIndex - 1])}
+                  className="grid size-10 place-items-center rounded-full text-ink hover:bg-g100 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft size={20} aria-hidden />
+                </button>
+                <h3 className="text-[15px] font-bold capitalize">{displayedMonthLabel}</h3>
+                <button
+                  type="button"
+                  aria-label="Mes disponible siguiente"
+                  disabled={displayedMonthIndex < 0 || displayedMonthIndex >= availableMonths.length - 1}
+                  onClick={() => setVisibleMonthKey(availableMonths[displayedMonthIndex + 1])}
+                  className="grid size-10 place-items-center rounded-full text-ink hover:bg-g100 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronRight size={20} aria-hidden />
+                </button>
+              </div>
+              <div className="grid grid-cols-7 gap-1 text-center">
+                {['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'].map((day) => (
+                  <span key={day} className="py-1 text-[11px] font-semibold uppercase text-g600">
+                    {day}
+                  </span>
+                ))}
+                {calendarCells.map((day, index) => {
+                  if (day === null) return <span key={`empty-${index}`} aria-hidden />
+                  const dateKey = `${displayedMonthKey}-${String(day).padStart(2, '0')}`
+                  const daySlots = groupedSlots[dateKey] ?? []
+                  const available = daySlots.length > 0
+                  const selected = selectedDateKey === dateKey
+                  return (
+                    <button
+                      key={dateKey}
+                      type="button"
+                      disabled={!available}
+                      aria-pressed={selected}
+                      aria-label={`${day} ${displayedMonthLabel}${available ? `, ${daySlots.length} horarios disponibles` : ', sin horarios disponibles'}`}
+                      onClick={() => {
+                        setSelectedDateKey(dateKey)
+                        setSelectedKey('')
+                      }}
+                      className={cx(
+                        'relative grid aspect-square place-items-center rounded-btn text-[14px] font-semibold',
+                        selected
+                          ? 'bg-ink text-white'
+                          : available
+                            ? 'bg-g100 text-ink hover:bg-g200'
+                            : 'cursor-not-allowed text-g400',
+                      )}
+                    >
+                      {day}
+                      {available && (
+                        <span
+                          aria-hidden
+                          className={cx(
+                            'absolute bottom-1 size-1 rounded-full',
+                            selected ? 'bg-white' : 'bg-ink',
+                          )}
+                        />
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+          {selectedDateKey && selectedDateSlots.length > 0 && (
+            <section className="rounded-card border border-g200 bg-white p-3">
+              <h3 className="mb-2 text-[14px] font-bold capitalize">
+                {formatBookingDate(selectedDateSlots[0].startsAt, {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                })}
+              </h3>
+              <div className="grid grid-cols-2 gap-2">
+                {selectedDateSlots.map((slot) => {
+                  const key = `${slot.startsAt}-${slot.mode}`
+                  const selected = selectedKey === key
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setSelectedKey(key)}
+                      className={cx(
+                        'flex min-h-14 items-center justify-between gap-2 rounded-btn border-2 px-3 text-left text-[13px] font-semibold',
+                        selected ? 'border-ink bg-ink text-white' : 'border-g300 bg-white text-ink',
+                      )}
+                    >
+                      <span>
+                        <span className="block">
+                          {formatBookingDate(slot.startsAt, { hour: 'numeric', minute: '2-digit' })}
                         </span>
-                        {selected && <Check size={16} aria-hidden />}
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
-            ))
+                        <span className={cx('flex items-center gap-1 text-[11px]', selected ? 'text-white/80' : 'text-g600')}>
+                          {slot.mode === 'Presencial' ? <MapPin size={12} aria-hidden /> : <Video size={12} aria-hidden />}
+                          {slot.mode}
+                        </span>
+                      </span>
+                      {selected && <Check size={16} aria-hidden />}
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
           )}
         </section>
         {selectedSlot?.mode === 'Presencial' && (

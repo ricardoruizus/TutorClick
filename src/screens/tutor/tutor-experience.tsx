@@ -806,7 +806,11 @@ export function TutorHomeScreen({
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
   const todayKey = meridaDateKey(now)
   const todayBookings = activeBookings.filter((booking) => meridaDateKey(booking.startsAt) === todayKey)
-  const upcomingBookings = activeBookings.filter((booking) => Date.parse(booking.startsAt) > now.getTime())
+  const upcomingBookings = activeBookings.filter(
+    (booking) =>
+      Date.parse(booking.startsAt) > now.getTime()
+      && meridaDateKey(booking.startsAt) !== todayKey,
+  )
   const today = sessions.filter((item) =>
     item.day === meridaDate.getDate() &&
     (!item.monthLabel || item.monthLabel.toLowerCase() === todayMonth) &&

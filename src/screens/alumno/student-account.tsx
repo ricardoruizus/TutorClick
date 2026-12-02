@@ -296,7 +296,7 @@ export function StudentAccountScreen({
                     </span>
                   )}
                   <div className="min-w-0 flex-1">
-                    <span className="text-[12px] font-semibold text-g600">Alumno · {profile.id}</span>
+                    <span className="text-[12px] font-semibold text-g600">Alumno</span>
                     <h1 className="truncate text-[20px] font-bold">{profile.name}</h1>
                     <p className="flex items-center gap-1.5 text-[14px] text-g700">
                       <GraduationCap size={16} className="shrink-0" aria-hidden />
